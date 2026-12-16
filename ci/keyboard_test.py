@@ -76,6 +76,13 @@ def find_edit_text():
     for _ in range(10):
         sh("uiautomator dump /sdcard/ui.xml")
         xml = sh("cat /sdcard/ui.xml")
+        # Close the "What's changed" dialog that shows on first launch
+        d = re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+        if d:
+            x1, y1, x2, y2 = map(int, d.groups())
+            sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+            time.sleep(1)
+            continue
         m = re.search(r'class="android.widget.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
