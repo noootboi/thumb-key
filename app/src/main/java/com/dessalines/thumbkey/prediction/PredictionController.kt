@@ -27,10 +27,10 @@ class PredictionController(
 
     // Whether this text field gets a suggestion bar
     var barVisible by mutableStateOf(false)
+        private set
 
     // The password manager's login chips, shown in place of words while there are any
     var autofillViews by mutableStateOf<List<View>>(emptyList())
-        private set
 
     private var active = false
     private var autocorrectHere = false
