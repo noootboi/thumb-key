@@ -1,0 +1,236 @@
+"""
+Drives the keyboard on an Android emulator, for the fork's CI.
+
+For each scenario it installs an APK, restores a settings database, turns the
+keyboard on, opens the app's own test text field, and saves screenshots, the
+keyboard window's size, the layout before and after a layout-switch swipe, and
+logcat. Results go to the folder given as the first argument.
+"""
+
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+
+PKG = "com.dessalines.thumbkey.debug"
+IME = f"{PKG}/com.dessalines.thumbkey.IMEService"
+OUT = sys.argv[1]
+os.makedirs(OUT, exist_ok=True)
+
+
+def adb(*args, check=False, binary=False):
+    r = subprocess.run(["adb", *args], capture_output=True)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"adb {args}: {r.stderr.decode(errors='replace')}")
+    return r.stdout if binary else r.stdout.decode(errors="replace")
+
+
+def sh(cmd):
+    return adb("shell", cmd)
+
+
+def shot(name):
+    with open(os.path.join(OUT, name + ".png"), "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p", binary=True))
+
+
+def save(name, text):
+    with open(os.path.join(OUT, name), "w") as f:
+        f.write(text)
+
+
+def density():
+    m = re.search(r"(\d+)", sh("wm density").splitlines()[-1])
+    return int(m.group(1)) / 160.0
+
+
+def screen_size():
+    m = re.search(r"(\d+)x(\d+)", sh("wm size").splitlines()[-1])
+    return int(m.group(1)), int(m.group(2))
+
+
+def ime_frame():
+    text = sh("dumpsys window windows")
+    blocks = re.split(r"\n  Window #\d+ ", text)
+    for b in blocks:
+        if "InputMethod" in b.split("\n", 1)[0]:
+            m = re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", b) or re.search(
+                r"mFrame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", b
+            )
+            if m:
+                return [int(x) for x in m.groups()], b
+            return None, b
+    return None, ""
+
+
+def touchable_top():
+    # The IME's insets: the top of the area it covers, reported by the framework
+    text = sh("dumpsys input_method")
+    return text
+
+
+def find_edit_text():
+    for _ in range(10):
+        sh("uiautomator dump /sdcard/ui.xml")
+        xml = sh("cat /sdcard/ui.xml")
+        m = re.search(r'class="android.widget.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            return (x1 + x2) // 2, (y1 + y2) // 2
+        w, h = screen_size()
+        sh(f"input swipe {w // 2} {int(h * 0.8)} {w // 2} {int(h * 0.3)} 300")
+        time.sleep(1)
+    return None
+
+
+def read_layout():
+    # Copies the settings database out of the app and reads the current layout
+    tmp = os.path.join(OUT, "_db")
+    os.makedirs(tmp, exist_ok=True)
+    for suffix in ["", "-wal", "-shm"]:
+        data = adb("exec-out", "run-as", PKG, "cat", f"databases/thumbkey{suffix}", binary=True)
+        path = os.path.join(tmp, "thumbkey" + suffix)
+        if data and not data.startswith(b"cat:"):
+            with open(path, "wb") as f:
+                f.write(data)
+        elif os.path.exists(path):
+            os.remove(path)
+    try:
+        c = sqlite3.connect(os.path.join(tmp, "thumbkey"))
+        row = c.execute("select keyboard_layout, keyboard_layouts, key_width_v18, key_height_v18, auto_size_keys from AppSettings").fetchone()
+        c.close()
+        return row
+    except Exception as e:
+        return f"error: {e}"
+
+
+# A setup that exercises manual, non-square key sizes, a push-up gap and three
+# layouts to switch between (ENThumbKeySymbols, ENThumbKeyWordsSymbolsDual,
+# ENThumbKeyCompose), instead of the defaults' auto-sized keys and one layout
+CUSTOM = {
+    "auto_size_keys": 0,
+    "non_square_keys": 1,
+    "key_width_v18": 46,
+    "key_height_v18": 36,
+    "pushup_size": 100,
+    "keyboard_layouts": "21, 187, 74",
+    "keyboard_layout": 187,
+    "show_toast_on_layout_switch": 1,
+}
+
+
+def apply_custom_settings():
+    # Starts the app once so it makes its settings database, then edits it
+    sh(f"am start -W -n {PKG}/com.dessalines.thumbkey.MainActivity")
+    time.sleep(4)
+    sh(f"am force-stop {PKG}")
+    tmp = os.path.join(OUT, "_db")
+    os.makedirs(tmp, exist_ok=True)
+    path = os.path.join(tmp, "thumbkey")
+    for suffix in ["", "-wal", "-shm"]:
+        data = adb("exec-out", "run-as", PKG, "cat", f"databases/thumbkey{suffix}", binary=True)
+        p = path + suffix
+        if data and not data.startswith(b"cat:"):
+            with open(p, "wb") as f:
+                f.write(data)
+        elif os.path.exists(p):
+            os.remove(p)
+    c = sqlite3.connect(path)
+    sets = ", ".join(f"{k} = ?" for k in CUSTOM)
+    c.execute(f"update AppSettings set {sets}", list(CUSTOM.values()))
+    c.commit()
+    c.execute("pragma wal_checkpoint(TRUNCATE)")
+    c.execute("pragma journal_mode=DELETE")
+    c.close()
+    adb("push", path, "/data/local/tmp/thumbkey", check=True)
+    sh("chmod 644 /data/local/tmp/thumbkey")
+    sh(f"run-as {PKG} cp /data/local/tmp/thumbkey databases/thumbkey")
+    sh(f"run-as {PKG} rm -f databases/thumbkey-wal databases/thumbkey-shm")
+
+
+def run(name, apk, custom, suggestions):
+    print(f"== {name}", flush=True)
+    result = {"scenario": name}
+    adb("uninstall", PKG)
+    adb("install", "-r", "-t", apk, check=True)
+    if custom:
+        apply_custom_settings()
+    if suggestions is not None:
+        prefs = (
+            "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+            f'    <boolean name="enabled" value="{"true" if suggestions else "false"}" />\n</map>\n'
+        )
+        local = os.path.join(OUT, "_prefs.xml")
+        with open(local, "w") as f:
+            f.write(prefs)
+        adb("push", local, "/data/local/tmp/predictions.xml", check=True)
+        sh("chmod 644 /data/local/tmp/predictions.xml")
+        sh(f"run-as {PKG} mkdir -p shared_prefs")
+        sh(f"run-as {PKG} cp /data/local/tmp/predictions.xml shared_prefs/predictions.xml")
+    sh(f"ime enable {IME}")
+    sh(f"ime set {IME}")
+    adb("logcat", "-c")
+    sh(f"am start -W -n {PKG}/com.dessalines.thumbkey.MainActivity")
+    time.sleep(4)
+    shot(f"{name}-0-app")
+    result["layout_at_start"] = read_layout()
+    pos = find_edit_text()
+    result["edit_text"] = pos
+    if pos is None:
+        shot(f"{name}-0-no-field")
+        save(f"{name}-logcat.txt", adb("logcat", "-d"))
+        return result
+    sh(f"input tap {pos[0]} {pos[1]}")
+    time.sleep(3)
+    shot(f"{name}-1-keyboard")
+    frame, block = ime_frame()
+    result["ime_frame"] = frame
+    save(f"{name}-ime-window.txt", block)
+    save(f"{name}-input-method.txt", touchable_top())
+
+    # Text typed into the field, so the suggestion bar has something to show
+    sh("input text teh")
+    time.sleep(2)
+    shot(f"{name}-2-typed")
+
+    # Swipe left on the numbers key (first column, second row), which switches layout
+    d = density()
+    w, h = screen_size()
+    result["density"] = d
+    result["screen"] = [w, h]
+    if frame:
+        top = frame[1]
+        bar = 32 * d if suggestions else 0
+        key_w = (CUSTOM["key_width_v18"] if custom else 64) * d
+        key_h = (CUSTOM["key_height_v18"] if custom else 64) * d
+        x = w / 2 - 2 * key_w
+        y = top + bar + 1.5 * key_h
+        result["swipe_from"] = [int(x), int(y)]
+        sh(f"input swipe {int(x)} {int(y)} {int(x - 0.9 * key_w)} {int(y)} 150")
+        time.sleep(3)
+        shot(f"{name}-3-after-switch")
+        result["layout_after_switch"] = read_layout()
+    save(f"{name}-logcat.txt", adb("logcat", "-d"))
+    crashes = re.findall(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", adb("logcat", "-d", "-b", "crash"), re.S)
+    result["crashes"] = crashes[:3]
+    return result
+
+
+def main():
+    fork = sys.argv[2]
+    upstream = sys.argv[3]
+    results = [
+        run("A-upstream-custom-settings", upstream, True, None),
+        run("B-fork-custom-settings-suggestions-off", fork, True, False),
+        run("C-fork-custom-settings-suggestions-on", fork, True, True),
+        run("D-upstream-default-settings", upstream, False, None),
+        run("E-fork-default-settings", fork, False, True),
+    ]
+    save("results.json", json.dumps(results, indent=2, default=str))
+    print(json.dumps(results, indent=2, default=str))
+
+
+main()
