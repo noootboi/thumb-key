@@ -170,8 +170,16 @@ def run(name, apk, custom, suggestions):
         sh("chmod 644 /data/local/tmp/predictions.xml")
         sh(f"run-as {PKG} mkdir -p shared_prefs")
         sh(f"run-as {PKG} cp /data/local/tmp/predictions.xml shared_prefs/predictions.xml")
-    sh(f"ime enable {IME}")
-    sh(f"ime set {IME}")
+    out = sh(f"ime enable {IME}") + sh(f"ime set {IME}")
+    if IME not in sh("ime list -s"):
+        # Falls back to the settings the IME commands would change
+        time.sleep(3)
+        current = sh("settings get secure enabled_input_methods").strip()
+        sh(f"settings put secure enabled_input_methods '{current}:{IME}'")
+        sh(f"settings put secure default_input_method {IME}")
+        out += sh(f"ime enable {IME}") + sh(f"ime set {IME}")
+    out += "\nenabled: " + sh("ime list -s") + "\ndefault: " + sh("settings get secure default_input_method")
+    save(f"{name}-ime-setup.txt", out)
     adb("logcat", "-c")
     sh(f"am start -W -n {PKG}/com.dessalines.thumbkey.MainActivity")
     time.sleep(4)
