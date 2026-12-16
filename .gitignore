@@ -18,3 +18,4 @@ app/schemas
 .kotlin
 build.sh
 deploy_to_device.sh
+__pycache__/
