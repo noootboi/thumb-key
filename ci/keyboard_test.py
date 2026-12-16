@@ -432,6 +432,8 @@ def main():
         run("D-upstream-default-settings", upstream, False, None),
         run("E-fork-default-settings", fork, False, True),
     ]
+    # Any app that stopped answering during the test, with what its main thread was doing
+    save("anr-reports.txt", sh("dumpsys dropbox --print data_app_anr") + sh("dumpsys dropbox --print system_app_anr"))
     save("results.json", json.dumps(results, indent=2, default=str))
     print(json.dumps(results, indent=2, default=str))
 
