@@ -103,8 +103,8 @@ jobs:
       # The upstream code this fork is built on, for comparison
       - name: Build upstream APK
         run: |
-          git fetch --no-tags --depth=1 https://github.com/dessalines/thumb-key.git 54ce2c32
-          git worktree add ../upstream FETCH_HEAD
+          git fetch --no-tags --depth=1 origin 54ce2c321987c6b353b38b18edb3f66c42410251
+          git worktree add ../upstream 54ce2c321987c6b353b38b18edb3f66c42410251
           cd ../upstream
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/upstream.apk"
