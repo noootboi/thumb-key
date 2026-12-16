@@ -93,6 +93,15 @@ def find_edit_text():
     return None
 
 
+def field_text():
+    sh("uiautomator dump /sdcard/ui.xml")
+    xml = sh("cat /sdcard/ui.xml")
+    m = re.search(r'text="([^"]*)"[^>]*class="android.widget.EditText"', xml) or re.search(
+        r'class="android.widget.EditText"[^>]*text="([^"]*)"', xml
+    )
+    return m.group(1) if m else None
+
+
 def read_layout():
     # Copies the settings database out of the app and reads the current layout
     tmp = os.path.join(OUT, "_db")
@@ -221,6 +230,37 @@ def run(name, apk, custom, suggestions):
     sh("input text teh")
     time.sleep(2)
     shot(f"{name}-2-typed")
+
+    if frame and custom and suggestions:
+        # Autocorrect, typed with the keyboard's own space bar: a missed space typed as an I,
+        # then a typo and the longer forms the bar offers after it
+        d0 = density()
+        w0, _ = screen_size()
+        bar = 32 * d0
+        key_h = CUSTOM["key_height_v18"] * d0
+        space = (w0 // 2, int(frame[1] + bar + 3.5 * key_h))
+        middle = (w0 // 2, int(frame[1] + bar / 2))
+        checks = {}
+        sh("input keyevent KEYCODE_MOVE_END")
+        for _ in range(6):
+            sh("input keyevent KEYCODE_DEL")
+        sh("input text helloiworld")
+        time.sleep(1)
+        sh(f"input tap {space[0]} {space[1]}")
+        time.sleep(2)
+        checks["after_helloiworld_space"] = field_text()
+        shot(f"{name}-2b-split")
+        sh("input text quikc")
+        time.sleep(1)
+        sh(f"input tap {space[0]} {space[1]}")
+        time.sleep(2)
+        checks["after_quikc_space"] = field_text()
+        shot(f"{name}-2c-endings")
+        sh(f"input tap {middle[0]} {middle[1]}")
+        time.sleep(2)
+        checks["after_tapping_middle_ending"] = field_text()
+        shot(f"{name}-2d-ending-picked")
+        result["autocorrect"] = checks
 
     # Swipe left on the key with the emoji face (first column, top row), which switches layout,
     # three times to go round all three layouts

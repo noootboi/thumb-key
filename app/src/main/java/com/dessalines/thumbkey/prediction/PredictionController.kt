@@ -39,6 +39,8 @@ class PredictionController(
         val separator: String,
         val previousKey: String?,
         val learned: Boolean,
+        // Longer forms of the replacement, shown in the bar right after the correction
+        val endings: List<Suggestion>,
     )
 
     private var lastCorrection: Correction? = null
@@ -82,7 +84,12 @@ class PredictionController(
             suggestions = emptyList()
             return
         }
-        val ctx = readContext() ?: return
+        val ic = ime.appConnectionOrNull()
+        endingsAfterCorrection(ic)?.let {
+            suggestions = it
+            return
+        }
+        val ctx = readContext(ic) ?: return
         val list = e.suggest(ctx)
         suggestions = if (autocorrectHere && ctx.typed.lowercase() !in keptThisSession) list else list.map { it.copy(autoCorrect = false) }
     }
@@ -117,9 +124,19 @@ class PredictionController(
             ic.deleteSurroundingText(ctx.typed.length, 0)
             ic.commitText(fix, 1)
             ic.endBatchEdit()
-            // Shortcuts aren't learned as words
-            if (shortcut == null) learned = learn(e, ctx, fix)
-            lastCorrection = Correction(ctx.typed, fix, text, e.previousKey(ctx), learned)
+            val split = fix.contains(' ')
+            when {
+                // Shortcuts aren't learned as words
+                shortcut != null -> {}
+
+                // Two words where an I stood for a space: each is learned, and a backspace
+                // puts the typed text back without unlearning them
+                split -> learnWords(e, ctx, fix)
+
+                else -> learned = learn(e, ctx, fix)
+            }
+            val endings = if (shortcut == null && !split) e.endingsFor(ctx, fix) else emptyList()
+            lastCorrection = Correction(ctx.typed, fix, text, e.previousKey(ctx), learned, endings)
         } else {
             learn(e, ctx, ctx.typed)
         }
@@ -154,6 +171,10 @@ class PredictionController(
         if (!active || ime.isInputRedirected) return
         val e = PredictionStore.engine ?: return
         val ic = ime.appConnectionOrNull() ?: return
+        if (s.kind == SuggestionKind.ENDING) {
+            pickEnding(e, ic, s)
+            return
+        }
         val ctx = readContext(ic) ?: return
         lastCorrection = null
         ic.beginBatchEdit()
@@ -173,8 +194,61 @@ class PredictionController(
             }
 
             SuggestionKind.WORD -> {
-                learn(e, ctx, s.text)
+                learnWords(e, ctx, s.text)
             }
+
+            SuggestionKind.ENDING -> {}
+        }
+    }
+
+    // The longer forms of a word just corrected, while the cursor is still right after it
+    private fun endingsAfterCorrection(ic: InputConnection?): List<Suggestion>? {
+        val c = lastCorrection ?: return null
+        if (c.endings.isEmpty() || ic == null) return null
+        val expected = c.replacement + c.separator
+        val before = ic.getTextBeforeCursor(expected.length, 0)?.toString() ?: return null
+        return if (before == expected) c.endings else null
+    }
+
+    // Puts a longer form in place of the word just corrected, keeping the space or mark after it
+    private fun pickEnding(
+        e: PredictionEngine,
+        ic: InputConnection,
+        s: Suggestion,
+    ) {
+        val c = lastCorrection ?: return
+        lastCorrection = null
+        val expected = c.replacement + c.separator
+        val before = ic.getTextBeforeCursor(expected.length, 0)?.toString()
+        if (before != expected) {
+            refresh()
+            return
+        }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(expected.length, 0)
+        ic.commitText(s.text + c.separator, 1)
+        ic.endBatchEdit()
+        if (c.learned) e.personal.unlearn(c.previousKey, c.replacement)
+        if (learnHere && s.text.length <= MAX_WORD_LENGTH) {
+            e.personal.learn(c.previousKey, e.canonical(s.text) ?: s.text)
+            if (e.personal.unsaved >= PredictionStore.SAVE_EVERY) PredictionStore.saveIfNeeded(ime)
+        }
+    }
+
+    // Counts each word of a suggestion that may hold two, the second after the first
+    private fun learnWords(
+        e: PredictionEngine,
+        ctx: TextContext,
+        text: String,
+    ) {
+        val words = text.split(' ').filter { it.isNotEmpty() }
+        if (words.size <= 1) {
+            learn(e, ctx, text)
+            return
+        }
+        learn(e, ctx, words[0])
+        for (i in 1 until words.size) {
+            learn(e, TextContext(listOf(words[i - 1]), words[i], false), words[i])
         }
     }
 

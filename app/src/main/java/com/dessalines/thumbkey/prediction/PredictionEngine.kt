@@ -13,6 +13,8 @@ enum class PredictionMode {
 }
 
 enum class SuggestionKind {
+    // A longer form of a word that was just corrected, like "quickly" after "quick"
+    ENDING,
     // The letters as typed, to keep them instead of a correction
     TYPED,
     WORD,
@@ -135,13 +137,94 @@ class PredictionEngine(
         if (typed.length > 1 && typed.substring(1).any { it.isUpperCase() } && !isAllCaps(typed)) return null
 
         val ranked = nearScores(ctx, typed).sortedByDescending { it.second }
-        val best = ranked.firstOrNull() ?: return null
+        val split = spaceFix(ctx)
+        val best = ranked.firstOrNull()
+        // An I typed in place of a space, unless a closer typo fix scores higher
+        if (split != null && (best == null || split.second >= best.second)) return split.first
+        if (best == null) return null
         val bestIndex = dict.indexOf(best.first)
         val common = (bestIndex >= 0 && dict.zipf(bestIndex) >= MIN_CORRECTION_ZIPF) || personal.count(best.first) >= KNOWN_COUNT
         if (!common) return null
         val second = ranked.getOrNull(1)
         if (second != null && best.second - second.second < MIN_MARGIN) return null
         return applyCase(typed, best.first)
+    }
+
+    /**
+     * The I key sits right above the space bar, so a missed space often comes out as an I:
+     * "helloiworld" for "hello world", or "helloi" for "hello". Returns the words with the I
+     * taken out and its score, when both sides are common words and the whole isn't a word.
+     */
+    fun spaceFix(ctx: TextContext): Pair<String, Float>? {
+        val typed = ctx.typed
+        if (typed.length < 3 || typed.contains('\'') || isKnown(typed)) return null
+        var best: Pair<String, Float>? = null
+        for (k in 1 until typed.length) {
+            if (typed[k] != 'i' && typed[k] != 'I') continue
+            val left = typed.substring(0, k)
+            val right = typed.substring(k + 1)
+            val leftScore = splitScore(ctx, left) ?: continue
+            val text: String
+            val s: Float
+            if (right.isEmpty()) {
+                if (left.length < 2) continue
+                text = applyCase(typed, canonical(left) ?: left.lowercase())
+                s = leftScore
+            } else {
+                val rightScore = splitScore(ctx, right) ?: continue
+                val rightWord =
+                    when {
+                        isAllCaps(typed) -> right.uppercase()
+                        else -> canonical(right) ?: right.lowercase()
+                    }
+                text = applyCase(typed, canonical(left) ?: left.lowercase()) + " " + rightWord
+                s = minOf(leftScore, rightScore)
+            }
+            if (best == null || s > best.second) best = text to s
+        }
+        return best?.let { it.first to it.second - DISTANCE_PENALTY }
+    }
+
+    // How likely a piece of a split word is, or null if it isn't a common enough word
+    private fun splitScore(
+        ctx: TextContext,
+        part: String,
+    ): Float? {
+        val lower = part.lowercase()
+        if (part.length < 2 && lower != "a" && lower != "i") return null
+        val i = dict.indexOf(part)
+        val z = if (i >= 0) dict.zipf(i) else if (personal.count(part) >= KNOWN_COUNT) MIN_SPLIT_ZIPF else return null
+        if (z < MIN_SPLIT_ZIPF) return null
+        return score(ctx, part, i)
+    }
+
+    /**
+     * Longer words that start with a word just corrected, like "quickly" and "quicker" after
+     * "quick", the likeliest first. `ctx` is the text before the corrected word.
+     */
+    fun endingsFor(
+        ctx: TextContext,
+        word: String,
+        max: Int = 3,
+    ): List<Suggestion> {
+        if (word.length < 2 || word.contains(' ')) return emptyList()
+        val scores = HashMap<String, Pair<String, Float>>()
+        dict.completions(word, 16).forEach { i ->
+            val w = dict.word(i)
+            if (w.length > word.length && w.length <= word.length + MAX_ENDING) {
+                scores[w.lowercase()] = w to score(ctx, w, i)
+            }
+        }
+        personal.completions(word, 6).forEach { e ->
+            if (e.count < KNOWN_COUNT || e.word.length <= word.length || e.word.length > word.length + MAX_ENDING) return@forEach
+            val key = e.word.lowercase()
+            val s = score(ctx, e.word, dict.indexOf(e.word))
+            if ((scores[key]?.second ?: Float.NEGATIVE_INFINITY) < s) scores[key] = e.word to s
+        }
+        return scores.values
+            .sortedByDescending { it.second }
+            .take(max)
+            .map { Suggestion(applyCase(word, it.first), SuggestionKind.ENDING) }
     }
 
     /** The dictionary's spelling of a word, like "Sydney" for "sydney", or null. */
@@ -290,6 +373,8 @@ class PredictionEngine(
         private const val FIRST_LETTER_PENALTY = 0.7f
         private const val MIN_CORRECTION_ZIPF = 2.8f
         private const val MIN_MARGIN = 0.2f
+        private const val MIN_SPLIT_ZIPF = 3.0f
+        private const val MAX_ENDING = 5
         private const val CONFUSION_RATIO = 30f
         private val LN10 = ln(10f)
 
