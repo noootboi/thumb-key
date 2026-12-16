@@ -76,6 +76,13 @@ def find_edit_text():
     for _ in range(10):
         sh("uiautomator dump /sdcard/ui.xml")
         xml = sh("cat /sdcard/ui.xml")
+        # Let a system app that's slow to answer carry on, rather than block the screen
+        a = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+        if a:
+            x1, y1, x2, y2 = map(int, a.groups())
+            sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+            time.sleep(2)
+            continue
         # Close the "What's changed" dialog that shows on first launch
         d = re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
         if d:
