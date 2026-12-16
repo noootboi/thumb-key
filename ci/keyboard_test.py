@@ -200,8 +200,19 @@ def run(name, apk, custom, suggestions):
         return result
     sh(f"input tap {pos[0]} {pos[1]}")
     time.sleep(3)
-    shot(f"{name}-1-keyboard")
     frame, block = ime_frame()
+    for _ in range(3):
+        # Another keyboard can open first, before Android has switched to this one
+        if f"package={PKG}" in block:
+            break
+        sh("input keyevent KEYCODE_BACK")
+        sh(f"ime set {IME}")
+        time.sleep(3)
+        sh(f"input tap {pos[0]} {pos[1]}")
+        time.sleep(3)
+        frame, block = ime_frame()
+    result["thumbkey_shown"] = f"package={PKG}" in block
+    shot(f"{name}-1-keyboard")
     result["ime_frame"] = frame
     save(f"{name}-ime-window.txt", block)
     save(f"{name}-input-method.txt", touchable_top())
@@ -211,23 +222,35 @@ def run(name, apk, custom, suggestions):
     time.sleep(2)
     shot(f"{name}-2-typed")
 
-    # Swipe left on the numbers key (first column, second row), which switches layout
+    # Swipe left on the key with the emoji face (first column, top row), which switches layout,
+    # three times to go round all three layouts
     d = density()
     w, h = screen_size()
     result["density"] = d
     result["screen"] = [w, h]
-    if frame:
+    if frame and custom:
         top = frame[1]
         bar = 32 * d if suggestions else 0
-        key_w = (CUSTOM["key_width_v18"] if custom else 64) * d
-        key_h = (CUSTOM["key_height_v18"] if custom else 64) * d
+        key_w = CUSTOM["key_width_v18"] * d
+        key_h = CUSTOM["key_height_v18"] * d
         x = w / 2 - 2 * key_w
-        y = top + bar + 1.5 * key_h
+        y = top + bar + 0.5 * key_h
         result["swipe_from"] = [int(x), int(y)]
-        sh(f"input swipe {int(x)} {int(y)} {int(x - 0.9 * key_w)} {int(y)} 150")
-        time.sleep(3)
-        shot(f"{name}-3-after-switch")
-        result["layout_after_switch"] = read_layout()
+        result["layouts_after_switch"] = []
+        for i in range(3):
+            # The two-sided layout (187) has the key in its first column; the others are four
+            # columns wide, with it in the last
+            current = read_layout()
+            if isinstance(current, tuple) and current[0] != 187:
+                x = w / 2 + 1.5 * key_w
+            else:
+                x = w / 2 - 2 * key_w
+            sh(f"input swipe {int(x)} {int(y)} {int(x - 0.9 * key_w)} {int(y)} 150")
+            time.sleep(3)
+            shot(f"{name}-3-after-switch-{i + 1}")
+            result["layouts_after_switch"].append(read_layout())
+            f2, _ = ime_frame()
+            result.setdefault("frames_after_switch", []).append(f2)
     save(f"{name}-logcat.txt", adb("logcat", "-d"))
     crashes = re.findall(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", adb("logcat", "-d", "-b", "crash"), re.S)
     result["crashes"] = crashes[:3]

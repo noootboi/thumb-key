@@ -1,5 +1,6 @@
 package com.dessalines.thumbkey.ui.components.keyboard
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -42,7 +43,11 @@ fun SuggestionBar(
     // The best goes in the middle
     val slots = listOf(suggestions.getOrNull(1), suggestions.getOrNull(0), suggestions.getOrNull(2))
     Row(
-        modifier = Modifier.width(width).height(height),
+        modifier =
+            Modifier
+                .width(width)
+                .height(height)
+                .background(MaterialTheme.colorScheme.surface),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         slots.forEachIndexed { i, s ->
