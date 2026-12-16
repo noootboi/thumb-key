@@ -1135,12 +1135,18 @@ fun KeyboardScreen(
                     Column(
                         modifier = modifierPositionPadding.captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled),
                     ) {
-                        // Word suggestions, while typing in the app's text field
-                        if (ctx.predictions.barVisible && search.target == null) {
+                        // Word suggestions, while typing in the app's text field, or the password
+                        // manager's logins when it offers some
+                        val autofillViews = ctx.predictions.autofillViews
+                        val barWidth = (effectiveKeyWidth * keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }).dp
+                        val barHeight = (effectiveKeyHeight * 0.55f).coerceIn(32f, 48f).dp
+                        if (autofillViews.isNotEmpty() && search.target == null) {
+                            AutofillBar(views = autofillViews, width = barWidth, height = barHeight)
+                        } else if (ctx.predictions.barVisible && search.target == null) {
                             SuggestionBar(
                                 suggestions = ctx.predictions.suggestions,
-                                width = (effectiveKeyWidth * keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }).dp,
-                                height = (effectiveKeyHeight * 0.55f).coerceIn(32f, 48f).dp,
+                                width = barWidth,
+                                height = barHeight,
                                 onPick = { suggestion ->
                                     ctx.predictions.pick(suggestion)
                                     // The next word may start a sentence

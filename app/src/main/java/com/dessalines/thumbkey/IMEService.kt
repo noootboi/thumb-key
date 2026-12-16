@@ -8,6 +8,7 @@ import android.graphics.Region
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Bundle
 import android.text.InputType
 import android.util.Log
 import android.view.Gravity
@@ -17,11 +18,14 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethod
 import android.widget.LinearLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -40,6 +44,7 @@ import com.dessalines.thumbkey.db.DEFAULT_POSITION
 import com.dessalines.thumbkey.db.DEFAULT_SHOW_ON_SCREEN_KEYBOARD
 import com.dessalines.thumbkey.db.DEFAULT_SWITCH_IME_MODE
 import com.dessalines.thumbkey.db.DEFAULT_USE_PRIVATE_CLIPBOARD
+import com.dessalines.thumbkey.prediction.InlineAutofill
 import com.dessalines.thumbkey.prediction.PredictionController
 import com.dessalines.thumbkey.ui.components.keyboard.KeyboardSearchState
 import com.dessalines.thumbkey.ui.components.keyboard.SketchState
@@ -452,6 +457,16 @@ class IMEService :
         // to another text field
         if (watch) updateFullscreenMode()
         predictions.onStartInputView(editorInfo)
+    }
+
+    // Logins from the phone's password manager, shown in the suggestion row
+    @RequiresApi(Build.VERSION_CODES.R)
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest = InlineAutofill.request(this, uiExtras)
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        InlineAutofill.inflate(this, response) { predictions.autofillViews = it }
+        return true
     }
 
     override fun onUpdateSelection(

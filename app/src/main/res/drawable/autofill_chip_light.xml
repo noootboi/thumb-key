@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Background of a password manager's login chip in the suggestion row -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FFE7E0EC" />
+    <corners android:radius="15dp" />
+</shape>

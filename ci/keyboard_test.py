@@ -221,9 +221,56 @@ def field_cases(name):
         time.sleep(2)
         shot(f"{name}-field-{case}-after-space")
         out[case] = {"text": field_text(), "frame": frame}
+    if AUTOFILL_APK:
+        out["password_manager"] = password_manager_case(name, d0)
     log = adb("logcat", "-d", "-s", "ThumbkeyPredictions")
-    out["field_log"] = [line for line in log.splitlines() if "Field in" in line][-10:]
+    out["field_log"] = [line for line in log.splitlines() if "Field in" in line or "chips" in line][-12:]
     return out
+
+
+AUTOFILL_APK = None
+AUTOFILL_SERVICE = "com.thumbkeytest.autofill/.FakeAutofillService"
+
+
+def password_manager_case(name, d0):
+    """A stand-in password manager offers a login; the keyboard should show it and a tap fills it."""
+    result = {}
+    adb("install", "-r", "-t", AUTOFILL_APK, check=True)
+    sh(f"settings put secure autofill_service {AUTOFILL_SERVICE}")
+    time.sleep(2)
+    result["service"] = sh("settings get secure autofill_service").strip()
+    sh(f"am force-stop {FIELD_PKG}")
+    # A plain text box, as a username box would be
+    sh(f"am start -W -n {FIELD_PKG}/.MainActivity --ei inputType 1 --ei imeOptions 0")
+    time.sleep(3)
+    pos = find_edit_text()
+    if pos is None:
+        result["error"] = "no field"
+        return result
+    sh(f"input tap {pos[0]} {pos[1]}")
+    time.sleep(4)
+    frame, block = ime_frame()
+    for _ in range(3):
+        if f"package={PKG}" in block:
+            break
+        sh("input keyevent KEYCODE_BACK")
+        sh(f"ime set {IME}")
+        time.sleep(3)
+        sh(f"input tap {pos[0]} {pos[1]}")
+        time.sleep(4)
+        frame, block = ime_frame()
+    shot(f"{name}-password-manager-chip")
+    result["frame"] = frame
+    if not frame:
+        result["error"] = "no keyboard"
+        return result
+    # The first chip starts at the left of the row
+    sh(f"input tap {int(frame[0] + 60 * d0)} {int(frame[1] + 16 * d0)}")
+    time.sleep(3)
+    shot(f"{name}-password-manager-filled")
+    result["text_after_tap"] = field_text()
+    sh("settings delete secure autofill_service")
+    return result
 
 
 def run(name, apk, custom, suggestions, fields=False):
@@ -364,7 +411,9 @@ def run(name, apk, custom, suggestions, fields=False):
 def main():
     fork = sys.argv[2]
     upstream = sys.argv[3]
+    global AUTOFILL_APK
     fieldtest = sys.argv[4] if len(sys.argv) > 4 else None
+    AUTOFILL_APK = sys.argv[5] if len(sys.argv) > 5 else None
     results = []
     if fieldtest:
         adb("install", "-r", "-t", fieldtest, check=True)

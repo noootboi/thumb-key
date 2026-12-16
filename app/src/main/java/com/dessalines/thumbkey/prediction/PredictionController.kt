@@ -2,6 +2,7 @@ package com.dessalines.thumbkey.prediction
 
 import android.text.InputType
 import android.util.Log
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
@@ -26,6 +27,9 @@ class PredictionController(
 
     // Whether this text field gets a suggestion bar
     var barVisible by mutableStateOf(false)
+
+    // The password manager's login chips, shown in place of words while there are any
+    var autofillViews by mutableStateOf<List<View>>(emptyList())
         private set
 
     private var active = false
@@ -71,6 +75,7 @@ class PredictionController(
 
     fun onFinishInputView() {
         suggestions = emptyList()
+        autofillViews = emptyList()
         lastCorrection = null
         PredictionStore.saveIfNeeded(ime)
     }

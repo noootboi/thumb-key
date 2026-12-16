@@ -99,6 +99,9 @@ android {
 }
 
 dependencies {
+    // Password manager logins in the suggestion row
+    implementation("androidx.autofill:autofill:1.3.0")
+
     // Exporting / importing DB helper
     implementation("com.github.dessalines:room-db-export-import:0.1.1")
 

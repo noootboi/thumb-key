@@ -113,6 +113,12 @@ jobs:
       - name: Build field test app
         run: ci/build_fieldtest.sh "$GITHUB_WORKSPACE/fieldtest.apk"
 
+      # A stand-in password manager that offers one made-up login for any text box
+      - name: Build test password manager
+        run: |
+          ./gradlew -p ci/autofilltest assembleDebug
+          cp ci/autofilltest/app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/autofilltest.apk"
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -128,7 +134,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/*.apk | head -n 1)" upstream.apk fieldtest.apk
+          script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk
 
       - name: Post the results
         if: always()
