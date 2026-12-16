@@ -172,7 +172,9 @@ class PredictionController(
                 }
             }
 
-            SuggestionKind.WORD -> learn(e, ctx, s.text)
+            SuggestionKind.WORD -> {
+                learn(e, ctx, s.text)
+            }
         }
     }
 

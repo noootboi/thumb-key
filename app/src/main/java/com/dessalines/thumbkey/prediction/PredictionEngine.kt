@@ -266,7 +266,12 @@ class PredictionEngine(
     }
 
     // The words the model sees: an empty string stands for a sentence start
-    private fun modelContext(ctx: TextContext): List<String> = if (ctx.previous.size < 3 && ctx.sentenceStart) listOf("") + ctx.previous else ctx.previous
+    private fun modelContext(ctx: TextContext): List<String> =
+        if (ctx.previous.size < 3 && ctx.sentenceStart) {
+            listOf("") + ctx.previous
+        } else {
+            ctx.previous
+        }
 
     /** The key word pairs are learned under: the word before, or a sentence start. */
     fun previousKey(ctx: TextContext): String? = ctx.previous.lastOrNull() ?: if (ctx.sentenceStart) SENTENCE_START else null

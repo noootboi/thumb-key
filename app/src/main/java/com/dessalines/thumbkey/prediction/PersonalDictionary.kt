@@ -154,17 +154,17 @@ class PersonalDictionary {
     /** The whole dictionary as text, the same format as the export file. */
     fun serialize(): String {
         val sb = StringBuilder()
-        sb.append(HEADER).append('\n')
+        sb.append("$HEADER\n")
         unigrams.values.sortedByDescending { it.count }.forEach {
-            sb.append("w\t").append(escape(it.word)).append('\t').append(it.count).append('\n')
+            sb.append("w\t${escape(it.word)}\t${it.count}\n")
         }
         bigrams.forEach { (prev, m) ->
             m.forEach { (w, c) ->
-                sb.append("p\t").append(escape(prev)).append('\t').append(escape(w)).append('\t').append(c).append('\n')
+                sb.append("p\t${escape(prev)}\t${escape(w)}\t$c\n")
             }
         }
         shortcuts.forEach { (k, v) ->
-            sb.append("s\t").append(escape(k)).append('\t').append(escape(v)).append('\n')
+            sb.append("s\t${escape(k)}\t${escape(v)}\n")
         }
         return sb.toString()
     }
