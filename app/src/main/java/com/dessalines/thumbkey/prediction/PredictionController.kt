@@ -131,9 +131,13 @@ class PredictionController(
 
                 // Two words where an I stood for a space: each is learned, and a backspace
                 // puts the typed text back without unlearning them
-                split -> learnWords(e, ctx, fix)
+                split -> {
+                    learnWords(e, ctx, fix)
+                }
 
-                else -> learned = learn(e, ctx, fix)
+                else -> {
+                    learned = learn(e, ctx, fix)
+                }
             }
             val endings = if (shortcut == null && !split) e.endingsFor(ctx, fix) else emptyList()
             lastCorrection = Correction(ctx.typed, fix, text, e.previousKey(ctx), learned, endings)

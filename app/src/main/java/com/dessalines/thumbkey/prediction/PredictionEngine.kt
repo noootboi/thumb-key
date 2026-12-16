@@ -15,6 +15,7 @@ enum class PredictionMode {
 enum class SuggestionKind {
     // A longer form of a word that was just corrected, like "quickly" after "quick"
     ENDING,
+
     // The letters as typed, to keep them instead of a correction
     TYPED,
     WORD,
@@ -193,7 +194,12 @@ class PredictionEngine(
         val lower = part.lowercase()
         if (part.length < 2 && lower != "a" && lower != "i") return null
         val i = dict.indexOf(part)
-        val z = if (i >= 0) dict.zipf(i) else if (personal.count(part) >= KNOWN_COUNT) MIN_SPLIT_ZIPF else return null
+        val z =
+            when {
+                i >= 0 -> dict.zipf(i)
+                personal.count(part) >= KNOWN_COUNT -> MIN_SPLIT_ZIPF
+                else -> return null
+            }
         if (z < MIN_SPLIT_ZIPF) return null
         return score(ctx, part, i)
     }
