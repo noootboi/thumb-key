@@ -198,6 +198,16 @@ def field_cases(name):
         sh(f"input tap {pos[0]} {pos[1]}")
         time.sleep(3)
         frame, block = ime_frame()
+        for _ in range(3):
+            # Another keyboard can open first, before Android has switched to this one
+            if f"package={PKG}" in block:
+                break
+            sh("input keyevent KEYCODE_BACK")
+            sh(f"ime set {IME}")
+            time.sleep(3)
+            sh(f"input tap {pos[0]} {pos[1]}")
+            time.sleep(3)
+            frame, block = ime_frame()
         if f"package={PKG}" not in block or not frame:
             out[case] = {"error": "Thumbkey not shown"}
             shot(f"{name}-field-{case}")
