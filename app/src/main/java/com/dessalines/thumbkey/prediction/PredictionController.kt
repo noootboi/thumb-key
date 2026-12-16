@@ -1,7 +1,9 @@
 package com.dessalines.thumbkey.prediction
 
 import android.text.InputType
+import android.util.Log
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +55,14 @@ class PredictionController(
         autocorrectHere = active && settings.autocorrect && info != null && allowsAutocorrect(info)
         learnHere = active && settings.learning && info != null && !isPrivate(info)
         barVisible = active
+        if (info != null) {
+            Log.d(
+                TAG,
+                "Field in ${info.packageName}: inputType=0x${Integer.toHexString(info.inputType)} " +
+                    "imeOptions=0x${Integer.toHexString(info.imeOptions)} active=$active " +
+                    "autocorrect=$autocorrectHere learn=$learnHere",
+            )
+        }
         lastCorrection = null
         keptThisSession.clear()
         suggestions = emptyList()
@@ -282,21 +292,33 @@ class PredictionController(
     }
 
     private fun readContext(ic: InputConnection? = ime.appConnectionOrNull()): TextContext? {
-        val before = ic?.getTextBeforeCursor(CONTEXT_CHARS, 0) ?: return null
+        if (ic == null) return null
+        val before = ic.getTextBeforeCursor(CONTEXT_CHARS, 0) ?: textBeforeFromExtracted(ic) ?: return null
         return TextContext.parse(before, before.length < CONTEXT_CHARS)
     }
 
+    // Some apps' text boxes don't answer for the text before the cursor, but do give the whole text
+    private fun textBeforeFromExtracted(ic: InputConnection): CharSequence? {
+        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return null
+        val text = extracted.text ?: return null
+        val end = extracted.selectionStart
+        if (end < 0 || end > text.length) return null
+        return text.subSequence(maxOf(0, end - CONTEXT_CHARS), end)
+    }
+
     companion object {
+        private const val TAG = "ThumbkeyPredictions"
         private const val CONTEXT_CHARS = 80
         private const val MAX_WORD_LENGTH = 40
         private const val SEPARATORS = " .,!?;:)\"\n"
 
         private fun variation(info: EditorInfo) = info.inputType and InputType.TYPE_MASK_VARIATION
 
-        // Plain text fields; not numbers, phones, dates or raw terminals
+        // Plain text fields; not numbers, phones, dates or raw terminals. Like Gboard, this doesn't
+        // go by the "no suggestions" flag, which some apps set on their message and
+        // comment boxes
         private fun isTextField(info: EditorInfo): Boolean {
             if (info.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
-            if (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return false
             return variation(info) !in
                 listOf(
                     InputType.TYPE_TEXT_VARIATION_PASSWORD,

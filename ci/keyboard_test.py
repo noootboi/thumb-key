@@ -167,7 +167,56 @@ def apply_custom_settings():
     sh(f"run-as {PKG} rm -f databases/thumbkey-wal databases/thumbkey-shm")
 
 
-def run(name, apk, custom, suggestions):
+FIELD_PKG = "com.thumbkeytest.fields"
+
+# Text boxes set up like other apps' message boxes: (name, inputType, imeOptions, should correct)
+FIELD_CASES = [
+    # Multi-line message box that asks for no suggestions, as some apps' message and comment boxes do
+    ("no-suggestions-flag", 0x1 | 0x4000 | 0x20000 | 0x80000, 0x0, True),
+    # Message box that asks for no personalised learning: corrects, but learns nothing
+    ("no-learning-flag", 0x1 | 0x4000 | 0x8000 | 0x20000, 0x1000000, True),
+    # Short-message box with nothing special
+    ("short-message", 0x1 | 0x40 | 0x4000 | 0x20000, 0x0, True),
+    # Password box: no suggestions or corrections
+    ("password", 0x81, 0x0, False),
+]
+
+
+def field_cases(name):
+    """Types a typo and a space in each kind of text box, with the keyboard's own space bar."""
+    out = {}
+    d0 = density()
+    key_h = CUSTOM["key_height_v18"] * d0
+    for case, input_type, ime_options, _ in FIELD_CASES:
+        sh(f"am force-stop {FIELD_PKG}")
+        sh(f"am start -W -n {FIELD_PKG}/.MainActivity --ei inputType {input_type} --ei imeOptions {ime_options}")
+        time.sleep(3)
+        pos = find_edit_text()
+        if pos is None:
+            out[case] = {"error": "no field"}
+            continue
+        sh(f"input tap {pos[0]} {pos[1]}")
+        time.sleep(3)
+        frame, block = ime_frame()
+        if f"package={PKG}" not in block or not frame:
+            out[case] = {"error": "Thumbkey not shown"}
+            shot(f"{name}-field-{case}")
+            continue
+        w0, _ = screen_size()
+        space = (w0 // 2, int(frame[1] + 32 * d0 + 3.5 * key_h))
+        sh("input text quikc")
+        time.sleep(1)
+        shot(f"{name}-field-{case}-typed")
+        sh(f"input tap {space[0]} {space[1]}")
+        time.sleep(2)
+        shot(f"{name}-field-{case}-after-space")
+        out[case] = {"text": field_text(), "frame": frame}
+    log = adb("logcat", "-d", "-s", "ThumbkeyPredictions")
+    out["field_log"] = [line for line in log.splitlines() if "Field in" in line][-10:]
+    return out
+
+
+def run(name, apk, custom, suggestions, fields=False):
     print(f"== {name}", flush=True)
     result = {"scenario": name}
     adb("uninstall", PKG)
@@ -197,6 +246,11 @@ def run(name, apk, custom, suggestions):
     out += "\nenabled: " + sh("ime list -s") + "\ndefault: " + sh("settings get secure default_input_method")
     save(f"{name}-ime-setup.txt", out)
     adb("logcat", "-c")
+    if fields:
+        result["fields"] = field_cases(name)
+        crashes = re.findall(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", adb("logcat", "-d", "-b", "crash"), re.S)
+        result["crashes"] = crashes[:3]
+        return result
     sh(f"am start -W -n {PKG}/com.dessalines.thumbkey.MainActivity")
     time.sleep(4)
     shot(f"{name}-0-app")
@@ -300,7 +354,12 @@ def run(name, apk, custom, suggestions):
 def main():
     fork = sys.argv[2]
     upstream = sys.argv[3]
-    results = [
+    fieldtest = sys.argv[4] if len(sys.argv) > 4 else None
+    results = []
+    if fieldtest:
+        adb("install", "-r", "-t", fieldtest, check=True)
+        results.append(run("F-fork-other-apps-text-boxes", fork, True, True, fields=True))
+    results += [
         run("A-upstream-custom-settings", upstream, True, None),
         run("B-fork-custom-settings-suggestions-off", fork, True, False),
         run("C-fork-custom-settings-suggestions-on", fork, True, True),
