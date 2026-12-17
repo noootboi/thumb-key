@@ -2,7 +2,7 @@ package com.dessalines.thumbkey.ui.components.keyboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -55,7 +55,7 @@ fun SuggestionBar(
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
             }
-            Box(
+            BoxWithConstraints(
                 contentAlignment = Alignment.Center,
                 modifier =
                     Modifier
@@ -77,11 +77,13 @@ fun SuggestionBar(
                         ),
             ) {
                 if (s != null) {
+                    val label = if (s.kind == SuggestionKind.TYPED) "“${s.text}”" else s.text
+                    // Grows a little with the row (16 at the usual height), and shrinks when
+                    // the word wouldn't fit its third of the row (letters are about 0.55 em wide)
+                    val fitSize = (maxWidth.value - 8f) / (label.length.coerceAtLeast(1) * 0.55f)
                     Text(
-                        text = if (s.kind == SuggestionKind.TYPED) "“${s.text}”" else s.text,
-                        // Grows a little with the row (16 at the usual height), staying small
-                        // enough for a word to fit a third of a keyboard-wide row
-                        fontSize = (height.value * 0.5f).coerceIn(14f, 20f).sp,
+                        text = label,
+                        fontSize = minOf((height.value * 0.5f).coerceIn(14f, 20f), fitSize).coerceAtLeast(10f).sp,
                         fontWeight = if (s.autoCorrect) FontWeight.Bold else FontWeight.Normal,
                         color =
                             if (s.autoCorrect) {
