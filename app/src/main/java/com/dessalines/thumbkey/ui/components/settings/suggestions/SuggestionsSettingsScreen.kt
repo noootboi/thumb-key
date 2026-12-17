@@ -17,10 +17,12 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Height
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Spellcheck
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,8 +58,10 @@ import me.zhanghai.compose.preference.ListPreference
 import me.zhanghai.compose.preference.ListPreferenceType
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.ProvidePreferenceTheme
+import me.zhanghai.compose.preference.SliderPreference
 import me.zhanghai.compose.preference.SwitchPreference
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 // A shortcut being added (key null) or changed
 private data class ShortcutEdit(
@@ -76,6 +81,10 @@ fun SuggestionsSettingsScreen(navController: NavController) {
     var mode by remember { mutableStateOf(prefs.mode) }
     var australian by remember { mutableStateOf(prefs.australian) }
     var learning by remember { mutableStateOf(prefs.learning) }
+    var barHeight by remember { mutableFloatStateOf(prefs.barHeight.toFloat()) }
+    var barHeightSlider by remember { mutableFloatStateOf(prefs.barHeight.toFloat()) }
+    var barWidth by remember { mutableFloatStateOf(prefs.barWidth.toFloat()) }
+    var barWidthSlider by remember { mutableFloatStateOf(prefs.barWidth.toFloat()) }
 
     // Bumped whenever the learned words or shortcuts change, to show them again
     var version by remember { mutableIntStateOf(0) }
@@ -217,6 +226,44 @@ fun SuggestionsSettingsScreen(navController: NavController) {
                         title = { Text(stringResource(R.string.suggestions_learning)) },
                         summary = { Text(stringResource(R.string.suggestions_learning_description)) },
                         icon = { Icon(Icons.Outlined.School, contentDescription = null) },
+                    )
+                    SliderPreference(
+                        value = barHeight,
+                        sliderValue = barHeightSlider,
+                        onValueChange = {
+                            barHeight = it
+                            prefs.barHeight = it.roundToInt()
+                        },
+                        onSliderValueChange = { barHeightSlider = it },
+                        valueRange = PredictionSettings.MIN_BAR_HEIGHT.toFloat()..PredictionSettings.MAX_BAR_HEIGHT.toFloat(),
+                        valueSteps = (PredictionSettings.MAX_BAR_HEIGHT - PredictionSettings.MIN_BAR_HEIGHT) / 2 - 1,
+                        enabled = enabled,
+                        title = { Text(stringResource(R.string.suggestions_bar_height, barHeightSlider.roundToInt())) },
+                        summary = { Text(stringResource(R.string.suggestions_bar_height_description)) },
+                        icon = { Icon(Icons.Outlined.Height, contentDescription = null) },
+                    )
+                    SliderPreference(
+                        value = barWidth,
+                        sliderValue = barWidthSlider,
+                        onValueChange = {
+                            barWidth = it
+                            prefs.barWidth = it.roundToInt()
+                        },
+                        onSliderValueChange = { barWidthSlider = it },
+                        valueRange = 0f..100f,
+                        valueSteps = 19,
+                        enabled = enabled,
+                        title = {
+                            Text(
+                                when (barWidthSlider.roundToInt()) {
+                                    0 -> stringResource(R.string.suggestions_bar_width_keyboard)
+                                    100 -> stringResource(R.string.suggestions_bar_width_screen)
+                                    else -> stringResource(R.string.suggestions_bar_width, barWidthSlider.roundToInt())
+                                },
+                            )
+                        },
+                        summary = { Text(stringResource(R.string.suggestions_bar_width_description)) },
+                        icon = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
                     )
 
                     val engine = PredictionStore.engine

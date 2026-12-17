@@ -7,6 +7,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dessalines.thumbkey.IMEService
@@ -27,6 +28,12 @@ class PredictionController(
 
     // Whether this text field gets a suggestion bar
     var barVisible by mutableStateOf(false)
+        private set
+
+    // The suggestion row's size, from its own sliders in the suggestion settings
+    var barHeightDp by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_HEIGHT)
+        private set
+    var barWidthPercent by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_WIDTH)
         private set
 
     // The password manager's login chips, shown in place of words while there are any
@@ -74,6 +81,8 @@ class PredictionController(
         autocorrectHere = active && !loginBox && settings.autocorrect && info != null && allowsAutocorrect(info)
         learnHere = active && !loginBox && settings.learning && info != null && !isPrivate(info)
         barVisible = active
+        barHeightDp = settings.barHeight
+        barWidthPercent = settings.barWidth
         // Which app and kind of box only reach the log when it's switched on over USB debugging
         // (adb shell setprop log.tag.ThumbkeyPredictions DEBUG), as the emulator test does
         if (info != null && Log.isLoggable(TAG, Log.DEBUG)) {

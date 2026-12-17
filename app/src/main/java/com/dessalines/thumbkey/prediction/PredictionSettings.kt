@@ -31,7 +31,23 @@ class PredictionSettings(
         get() = prefs.getBoolean(KEY_LEARNING, true)
         set(v) = prefs.edit().putBoolean(KEY_LEARNING, v).apply()
 
+    // Height of the suggestion row, in dp
+    var barHeight: Int
+        get() = prefs.getInt(KEY_BAR_HEIGHT, DEFAULT_BAR_HEIGHT).coerceIn(MIN_BAR_HEIGHT, MAX_BAR_HEIGHT)
+        set(v) = prefs.edit().putInt(KEY_BAR_HEIGHT, v).apply()
+
+    // Width of the suggestion row: 0 is the keyboard's width, 100 reaches the screen's edges
+    var barWidth: Int
+        get() = prefs.getInt(KEY_BAR_WIDTH, DEFAULT_BAR_WIDTH).coerceIn(0, 100)
+        set(v) = prefs.edit().putInt(KEY_BAR_WIDTH, v).apply()
+
     companion object {
+        const val DEFAULT_BAR_HEIGHT = 32
+        const val MIN_BAR_HEIGHT = 24
+        const val MAX_BAR_HEIGHT = 72
+        const val DEFAULT_BAR_WIDTH = 100
+        private const val KEY_BAR_HEIGHT = "bar_height"
+        private const val KEY_BAR_WIDTH = "bar_width"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_AUTOCORRECT = "autocorrect"
         private const val KEY_MODE = "mode"

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -26,13 +25,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 @Composable
 fun AutofillBar(
     views: List<View>,
-    width: Dp,
     height: Dp,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         modifier =
-            Modifier
-                .width(width)
+            modifier
                 .height(height)
                 .background(MaterialTheme.colorScheme.surface)
                 .horizontalScroll(rememberScrollState())

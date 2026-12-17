@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -34,18 +33,17 @@ import com.dessalines.thumbkey.prediction.SuggestionKind
 @Composable
 fun SuggestionBar(
     suggestions: List<Suggestion>,
-    width: Dp,
     height: Dp,
     onPick: (Suggestion) -> Unit,
     onForget: (Suggestion) -> Unit,
     canForget: (Suggestion) -> Boolean,
+    modifier: Modifier = Modifier,
 ) {
     // The best goes in the middle
     val slots = listOf(suggestions.getOrNull(1), suggestions.getOrNull(0), suggestions.getOrNull(2))
     Row(
         modifier =
-            Modifier
-                .width(width)
+            modifier
                 .height(height)
                 .background(MaterialTheme.colorScheme.surface),
         verticalAlignment = Alignment.CenterVertically,
@@ -81,7 +79,8 @@ fun SuggestionBar(
                 if (s != null) {
                     Text(
                         text = if (s.kind == SuggestionKind.TYPED) "“${s.text}”" else s.text,
-                        fontSize = 16.sp,
+                        // Grows with the row; 16 at the usual height
+                        fontSize = (height.value * 0.5f).coerceIn(14f, 28f).sp,
                         fontWeight = if (s.autoCorrect) FontWeight.Bold else FontWeight.Normal,
                         color =
                             if (s.autoCorrect) {

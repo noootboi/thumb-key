@@ -226,7 +226,7 @@ def field_cases(name):
             shot(f"{name}-field-{case}")
             continue
         w0, _ = screen_size()
-        space = (w0 // 2, int(frame[1] + 32 * d0 + 3.5 * key_h))
+        space = (w0 // 2, int(frame[1] + BAR['height'] * d0 + 3.5 * key_h))
         sh("input text quikc")
         time.sleep(1)
         shot(f"{name}-field-{case}-typed")
@@ -280,9 +280,10 @@ def password_manager_case(name, d0):
         return result
     # The first chip starts at the left of the row, which is as wide as the keyboard: five
     # columns of keys, centred on the screen (the IME window itself spans the whole width)
+    # (or, stretched, out to the screen's edges)
     w0, _ = screen_size()
-    left = w0 / 2 - 2.5 * CUSTOM["key_width_v18"] * d0
-    result["chip_tap"] = [int(left + 60 * d0), int(frame[1] + 16 * d0)]
+    left = (w0 / 2 - 2.5 * CUSTOM["key_width_v18"] * d0) * (1 - BAR["width"] / 100)
+    result["chip_tap"] = [int(left + 30 * d0), int(frame[1] + BAR["height"] / 2 * d0)]
     sh(f"input tap {result['chip_tap'][0]} {result['chip_tap'][1]}")
     time.sleep(3)
     shot(f"{name}-password-manager-filled")
@@ -298,7 +299,7 @@ def password_manager_case(name, d0):
         result["text_after_second_press"] = field_text()
     if "quikc" in (result.get("text_after_second_press") or result["text_after_tap"] or ""):
         # A space after a filled login: the username must stay as the password manager put it
-        space = (w0 // 2, int(frame[1] + 32 * d0 + 3.5 * CUSTOM["key_height_v18"] * d0))
+        space = (w0 // 2, int(frame[1] + BAR['height'] * d0 + 3.5 * CUSTOM["key_height_v18"] * d0))
         sh(f"input tap {space[0]} {space[1]}")
         time.sleep(2)
         result["text_after_space"] = field_text()
@@ -314,9 +315,18 @@ def password_manager_case(name, d0):
     return result
 
 
-def run(name, apk, custom, suggestions, fields=False, upgrade_to=None):
+# The suggestion row's height (dp) and width (0 = keyboard's width, 100 = screen's edges) in the
+# scenario that's running, as set in its settings
+BAR = {"height": 32, "width": 100}
+
+
+def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None):
     print(f"== {name}", flush=True)
     result = {"scenario": name}
+    BAR.update({"height": 32, "width": 100})
+    if bar:
+        BAR.update(bar)
+        result["bar_settings"] = dict(BAR)
     adb("uninstall", PKG)
     adb("install", "-r", "-t", apk, check=True)
     if custom:
@@ -324,7 +334,10 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None):
     if suggestions is not None:
         prefs = (
             "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
-            f'    <boolean name="enabled" value="{"true" if suggestions else "false"}" />\n</map>\n'
+            f'    <boolean name="enabled" value="{"true" if suggestions else "false"}" />\n'
+            + (f'    <int name="bar_height" value="{bar["height"]}" />\n' if bar and "height" in bar else "")
+            + (f'    <int name="bar_width" value="{bar["width"]}" />\n' if bar and "width" in bar else "")
+            + "</map>\n"
         )
         local = os.path.join(OUT, "_prefs.xml")
         with open(local, "w") as f:
@@ -398,7 +411,7 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None):
         # then a typo and the longer forms the bar offers after it
         d0 = density()
         w0, _ = screen_size()
-        bar = 32 * d0
+        bar = BAR['height'] * d0
         key_h = CUSTOM["key_height_v18"] * d0
         space = (w0 // 2, int(frame[1] + bar + 3.5 * key_h))
         middle = (w0 // 2, int(frame[1] + bar / 2))
@@ -432,7 +445,7 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None):
     result["screen"] = [w, h]
     if frame and custom:
         top = frame[1]
-        bar = 32 * d if suggestions else 0
+        bar = BAR["height"] * d if suggestions else 0
         key_w = CUSTOM["key_width_v18"] * d
         key_h = CUSTOM["key_height_v18"] * d
         x = w / 2 - 2 * key_w
@@ -518,6 +531,8 @@ def main():
         run("A-upstream-custom-settings", upstream, True, None),
         run("B-fork-custom-settings-suggestions-off", fork, True, False),
         run("C-fork-custom-settings-suggestions-on", fork, True, True),
+        # The suggestion row's own sliders: taller, and only as wide as the keyboard
+        run("H-fork-taller-keyboard-width-row", fork, True, True, bar={"height": 56, "width": 0}),
         run("D-upstream-default-settings", upstream, False, None),
         run("E-fork-default-settings", fork, False, True),
     ]

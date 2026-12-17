@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -27,10 +28,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -115,6 +118,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.collections.sortedBy
+import kotlin.math.roundToInt
 import kotlin.time.TimeMark
 
 @Composable
@@ -1099,7 +1103,7 @@ fun KeyboardScreen(
                 Log.d(TAG, "request for cursor updates failed, cursor updates will not be provided")
             }
 
-            val drawKeyboard = @Composable { alignment: Alignment, drawBackdrop: Boolean, posPadding: Int ->
+            val drawKeyboard = @Composable { alignment: Alignment, drawBackdrop: Boolean, posPadding: Int, secondHalf: Boolean ->
                 val modifierPositionPadding =
                     if (posPadding > 0) {
                         Modifier.padding(start = posPadding.dp)
@@ -1132,20 +1136,24 @@ fun KeyboardScreen(
                                     .background(color = MaterialTheme.colorScheme.surfaceVariant),
                         )
                     }
-                    Column(
-                        modifier = modifierPositionPadding.captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled),
-                    ) {
-                        // Word suggestions, while typing in the app's text field, or the password
-                        // manager's logins when it offers some
-                        val autofillViews = ctx.predictions.autofillViews
-                        val barWidth = (effectiveKeyWidth * keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }).dp
-                        val barHeight = (effectiveKeyHeight * 0.55f).coerceIn(32f, 48f).dp
-                        if (autofillViews.isNotEmpty() && search.target == null) {
-                            AutofillBar(views = autofillViews, width = barWidth, height = barHeight)
-                        } else if (ctx.predictions.barVisible && search.target == null) {
+                    // Word suggestions, while typing in the app's text field, or the password
+                    // manager's logins when it offers some. The row has its own height, and can
+                    // stretch from the keyboard's width out to the screen's edges.
+                    val autofillViews = ctx.predictions.autofillViews
+                    val barWidth = (effectiveKeyWidth * keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }).dp
+                    val barHeight = ctx.predictions.barHeightDp.dp
+                    val barStretch = if (isFloating) 0f else ctx.predictions.barWidthPercent / 100f
+                    val showAutofill = autofillViews.isNotEmpty() && search.target == null
+                    val showSuggestions = !showAutofill && ctx.predictions.barVisible && search.target == null
+                    // A stretched row sits above the keys, outside their padding; it's drawn once
+                    val barOutside = barStretch > 0f
+                    val drawBar = @Composable { barModifier: Modifier ->
+                        if (showAutofill) {
+                            AutofillBar(views = autofillViews, height = barHeight, modifier = barModifier)
+                        } else if (showSuggestions) {
                             SuggestionBar(
                                 suggestions = ctx.predictions.suggestions,
-                                width = barWidth,
+                                modifier = barModifier,
                                 height = barHeight,
                                 onPick = { suggestion ->
                                     ctx.predictions.pick(suggestion)
@@ -1162,6 +1170,24 @@ fun KeyboardScreen(
                                 canForget = { ctx.predictions.canForget(it) },
                             )
                         }
+                    }
+                    val barAbove = barOutside && (showAutofill || showSuggestions)
+                    if (barAbove && !secondHalf) {
+                        // Drawn once, over the whole width; the other half of a split keyboard
+                        // only leaves room for it
+                        drawBar(
+                            Modifier
+                                .align(BiasAlignment((alignment as? BiasAlignment)?.horizontalBias ?: -1f, -1f))
+                                .stretchedWidth(barWidth, barStretch),
+                        )
+                    }
+                    Column(
+                        modifier =
+                            modifierPositionPadding
+                                .then(if (barAbove) Modifier.padding(top = barHeight) else Modifier)
+                                .captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled),
+                    ) {
+                        if (!barOutside) drawBar(Modifier.width(barWidth))
                         keyboard.arr.forEachIndexed { i, row ->
                             Row {
                                 row.forEachIndexed { j, key ->
@@ -1357,11 +1383,11 @@ fun KeyboardScreen(
 
             val drawKeyboards = @Composable {
                 if (isFloating) {
-                    drawKeyboard(Alignment.BottomStart, false, 0)
+                    drawKeyboard(Alignment.BottomStart, false, 0, false)
                 } else {
-                    drawKeyboard(keyboardPositionToAlignment(position), backdropEnabled, positionPadding)
+                    drawKeyboard(keyboardPositionToAlignment(position), backdropEnabled, positionPadding, false)
                     if (position == KeyboardPosition.Dual) {
-                        drawKeyboard(keyboardPositionToAlignment(KeyboardPosition.Right), false, positionPadding)
+                        drawKeyboard(keyboardPositionToAlignment(KeyboardPosition.Right), false, positionPadding, true)
                     }
                 }
             }
@@ -1505,3 +1531,20 @@ fun KeyboardScreen(
         }
     }
 }
+
+/** The keyboard's width, stretched toward the screen's edges by [stretch], from 0 to 1. */
+private fun Modifier.stretchedWidth(
+    base: Dp,
+    stretch: Float,
+): Modifier =
+    layout { measurable, constraints ->
+        val basePx = base.roundToPx().coerceAtMost(constraints.maxWidth)
+        val width =
+            if (constraints.hasBoundedWidth) {
+                (basePx + (constraints.maxWidth - basePx) * stretch).roundToInt()
+            } else {
+                basePx
+            }
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(width, placeable.height) { placeable.place(0, 0) }
+    }
