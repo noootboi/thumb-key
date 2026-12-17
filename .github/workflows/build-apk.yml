@@ -107,7 +107,8 @@ jobs:
           git fetch --no-tags --depth=1 origin 54ce2c321987c6b353b38b18edb3f66c42410251
           git worktree add ../upstream 54ce2c321987c6b353b38b18edb3f66c42410251
           cd ../upstream
-          ./gradlew assembleDebug
+          # Google's Maven sometimes fails to answer on the runner; try up to three times
+          for i in 1 2 3; do ./gradlew assembleDebug $([ "$i" != 1 ] && echo --refresh-dependencies) && break; [ "$i" = 3 ] && exit 1; sleep 30; done
           cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/upstream.apk"
 
       # A one-screen app whose text box is set up like other apps' message boxes
@@ -117,7 +118,7 @@ jobs:
       # A stand-in password manager that offers one made-up login for any text box
       - name: Build test password manager
         run: |
-          ./gradlew -p ci/autofilltest assembleDebug
+          for i in 1 2 3; do ./gradlew -p ci/autofilltest assembleDebug $([ "$i" != 1 ] && echo --refresh-dependencies) && break; [ "$i" = 3 ] && exit 1; sleep 30; done
           cp ci/autofilltest/app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/autofilltest.apk"
 
       - name: Enable KVM
