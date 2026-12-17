@@ -79,8 +79,9 @@ fun SuggestionBar(
                 if (s != null) {
                     Text(
                         text = if (s.kind == SuggestionKind.TYPED) "“${s.text}”" else s.text,
-                        // Grows with the row; 16 at the usual height
-                        fontSize = (height.value * 0.5f).coerceIn(14f, 28f).sp,
+                        // Grows a little with the row (16 at the usual height), staying small
+                        // enough for a word to fit a third of a keyboard-wide row
+                        fontSize = (height.value * 0.5f).coerceIn(14f, 20f).sp,
                         fontWeight = if (s.autoCorrect) FontWeight.Bold else FontWeight.Normal,
                         color =
                             if (s.autoCorrect) {
