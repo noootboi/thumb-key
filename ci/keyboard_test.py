@@ -337,6 +337,8 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None)
             f'    <boolean name="enabled" value="{"true" if suggestions else "false"}" />\n'
             + (f'    <int name="bar_height" value="{bar["height"]}" />\n' if bar and "height" in bar else "")
             + (f'    <int name="bar_width" value="{bar["width"]}" />\n' if bar and "width" in bar else "")
+            + (f'    <int name="bar_count" value="{bar["count"]}" />\n' if bar and "count" in bar else "")
+            + (f'    <int name="bar_font" value="{bar["font"]}" />\n' if bar and "font" in bar else "")
             + "</map>\n"
         )
         local = os.path.join(OUT, "_prefs.xml")
@@ -532,7 +534,7 @@ def main():
         run("B-fork-custom-settings-suggestions-off", fork, True, False),
         run("C-fork-custom-settings-suggestions-on", fork, True, True),
         # The suggestion row's own sliders: taller, and only as wide as the keyboard
-        run("H-fork-taller-keyboard-width-row", fork, True, True, bar={"height": 56, "width": 0}),
+        run("H-fork-taller-keyboard-width-row", fork, True, True, bar={"height": 56, "width": 0, "count": 7, "font": 22}),
         run("D-upstream-default-settings", upstream, False, None),
         run("E-fork-default-settings", fork, False, True),
     ]

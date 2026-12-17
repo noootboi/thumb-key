@@ -1155,6 +1155,8 @@ fun KeyboardScreen(
                                 suggestions = ctx.predictions.suggestions,
                                 modifier = barModifier,
                                 height = barHeight,
+                                count = ctx.predictions.barCount,
+                                fontSp = ctx.predictions.barFontSp,
                                 onPick = { suggestion ->
                                     ctx.predictions.pick(suggestion)
                                     // The next word may start a sentence

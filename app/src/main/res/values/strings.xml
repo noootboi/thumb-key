@@ -205,6 +205,11 @@
     <string name="suggestions_bar_width">Suggestion row width: %1$d%% of the way to the screen\'s edges</string>
     <string name="suggestions_bar_width_keyboard">Suggestion row width: same as the keyboard</string>
     <string name="suggestions_bar_width_screen">Suggestion row width: full screen</string>
+    <string name="suggestions_bar_count">Suggestions shown: %1$d</string>
+    <string name="suggestions_bar_count_description">How many words the row shows at once. Short words take less room. Applies the next time the keyboard opens.</string>
+    <string name="suggestions_bar_font">Suggestion text size: %1$d</string>
+    <string name="suggestions_bar_font_auto">Suggestion text size: automatic</string>
+    <string name="suggestions_bar_font_description">Automatic grows the text with the row\'s height. A word too long for its space shrinks to fit. Applies the next time the keyboard opens.</string>
     <string name="suggestions_bar_width_description">From the keyboard\'s width out to the edges of the screen. Applies the next time the keyboard opens.</string>
     <string name="suggestions_learned_words">Learned words: %1$d</string>
     <string name="suggestions_export">Export learned words</string>

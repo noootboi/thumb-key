@@ -41,7 +41,25 @@ class PredictionSettings(
         get() = prefs.getInt(KEY_BAR_WIDTH, DEFAULT_BAR_WIDTH).coerceIn(0, 100)
         set(v) = prefs.edit().putInt(KEY_BAR_WIDTH, v).apply()
 
+    // How many suggestions the row shows at once
+    var barCount: Int
+        get() = prefs.getInt(KEY_BAR_COUNT, DEFAULT_BAR_COUNT).coerceIn(MIN_BAR_COUNT, MAX_BAR_COUNT)
+        set(v) = prefs.edit().putInt(KEY_BAR_COUNT, v).apply()
+
+    // Text size of the suggestions in sp; AUTO_FONT grows it with the row's height
+    var barFont: Int
+        get() = prefs.getInt(KEY_BAR_FONT, AUTO_FONT).let { if (it < MIN_FONT) AUTO_FONT else it.coerceAtMost(MAX_FONT) }
+        set(v) = prefs.edit().putInt(KEY_BAR_FONT, v).apply()
+
     companion object {
+        const val DEFAULT_BAR_COUNT = 5
+        const val MIN_BAR_COUNT = 3
+        const val MAX_BAR_COUNT = 7
+        const val AUTO_FONT = 0
+        const val MIN_FONT = 10
+        const val MAX_FONT = 28
+        private const val KEY_BAR_COUNT = "bar_count"
+        private const val KEY_BAR_FONT = "bar_font"
         const val DEFAULT_BAR_HEIGHT = 32
         const val MIN_BAR_HEIGHT = 24
         const val MAX_BAR_HEIGHT = 72

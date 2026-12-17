@@ -36,6 +36,12 @@ class PredictionController(
     var barWidthPercent by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_WIDTH)
         private set
 
+    // How many suggestions the row shows, and their text size (AUTO_FONT follows the height)
+    var barCount by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_COUNT)
+        private set
+    var barFontSp by mutableIntStateOf(PredictionSettings.AUTO_FONT)
+        private set
+
     // The password manager's login chips, shown in place of words while there are any
     private var autofillState by mutableStateOf<List<View>>(emptyList())
 
@@ -83,6 +89,8 @@ class PredictionController(
         barVisible = active
         barHeightDp = settings.barHeight
         barWidthPercent = settings.barWidth
+        barCount = settings.barCount
+        barFontSp = settings.barFont
         // Which app and kind of box only reach the log when it's switched on over USB debugging
         // (adb shell setprop log.tag.ThumbkeyPredictions DEBUG), as the emulator test does
         if (info != null && Log.isLoggable(TAG, Log.DEBUG)) {
@@ -132,7 +140,7 @@ class PredictionController(
             return
         }
         val ctx = readContext(ic) ?: return
-        val list = e.suggest(ctx)
+        val list = e.suggest(ctx, barCount)
         suggestions = if (autocorrectHere && ctx.typed.lowercase() !in keptThisSession) list else list.map { it.copy(autoCorrect = false) }
     }
 
@@ -181,7 +189,7 @@ class PredictionController(
                     learned = learn(e, ctx, fix)
                 }
             }
-            val endings = if (shortcut == null && !split) e.endingsFor(ctx, fix) else emptyList()
+            val endings = if (shortcut == null && !split) e.endingsFor(ctx, fix, barCount) else emptyList()
             lastCorrection = Correction(ctx.typed, fix, text, e.previousKey(ctx), learned, endings)
         } else {
             learn(e, ctx, ctx.typed)

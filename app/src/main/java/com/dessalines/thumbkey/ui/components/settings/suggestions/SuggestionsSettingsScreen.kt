@@ -17,12 +17,14 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Height
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -85,6 +87,13 @@ fun SuggestionsSettingsScreen(navController: NavController) {
     var barHeightSlider by remember { mutableFloatStateOf(prefs.barHeight.toFloat()) }
     var barWidth by remember { mutableFloatStateOf(prefs.barWidth.toFloat()) }
     var barWidthSlider by remember { mutableFloatStateOf(prefs.barWidth.toFloat()) }
+    var barCount by remember { mutableFloatStateOf(prefs.barCount.toFloat()) }
+    var barCountSlider by remember { mutableFloatStateOf(prefs.barCount.toFloat()) }
+    // The font slider's lowest stop, just under the smallest size, stands for automatic
+    val autoStop = (PredictionSettings.MIN_FONT - 1).toFloat()
+    val fontStop = prefs.barFont.let { if (it == PredictionSettings.AUTO_FONT) autoStop else it.toFloat() }
+    var barFont by remember { mutableFloatStateOf(fontStop) }
+    var barFontSlider by remember { mutableFloatStateOf(fontStop) }
 
     // Bumped whenever the learned words or shortcuts change, to show them again
     var version by remember { mutableIntStateOf(0) }
@@ -264,6 +273,45 @@ fun SuggestionsSettingsScreen(navController: NavController) {
                         },
                         summary = { Text(stringResource(R.string.suggestions_bar_width_description)) },
                         icon = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
+                    )
+                    SliderPreference(
+                        value = barCount,
+                        sliderValue = barCountSlider,
+                        onValueChange = {
+                            barCount = it
+                            prefs.barCount = it.roundToInt()
+                        },
+                        onSliderValueChange = { barCountSlider = it },
+                        valueRange = PredictionSettings.MIN_BAR_COUNT.toFloat()..PredictionSettings.MAX_BAR_COUNT.toFloat(),
+                        valueSteps = PredictionSettings.MAX_BAR_COUNT - PredictionSettings.MIN_BAR_COUNT - 1,
+                        enabled = enabled,
+                        title = { Text(stringResource(R.string.suggestions_bar_count, barCountSlider.roundToInt())) },
+                        summary = { Text(stringResource(R.string.suggestions_bar_count_description)) },
+                        icon = { Icon(Icons.Outlined.ViewColumn, contentDescription = null) },
+                    )
+                    SliderPreference(
+                        value = barFont,
+                        sliderValue = barFontSlider,
+                        onValueChange = {
+                            barFont = it
+                            val size = it.roundToInt()
+                            prefs.barFont = if (size < PredictionSettings.MIN_FONT) PredictionSettings.AUTO_FONT else size
+                        },
+                        onSliderValueChange = { barFontSlider = it },
+                        valueRange = autoStop..PredictionSettings.MAX_FONT.toFloat(),
+                        valueSteps = PredictionSettings.MAX_FONT - PredictionSettings.MIN_FONT,
+                        enabled = enabled,
+                        title = {
+                            Text(
+                                if (barFontSlider.roundToInt() < PredictionSettings.MIN_FONT) {
+                                    stringResource(R.string.suggestions_bar_font_auto)
+                                } else {
+                                    stringResource(R.string.suggestions_bar_font, barFontSlider.roundToInt())
+                                },
+                            )
+                        },
+                        summary = { Text(stringResource(R.string.suggestions_bar_font_description)) },
+                        icon = { Icon(Icons.Outlined.FormatSize, contentDescription = null) },
                     )
 
                     val engine = PredictionStore.engine
