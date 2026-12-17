@@ -250,6 +250,7 @@ def password_manager_case(name, d0):
     result = {}
     adb("install", "-r", "-t", AUTOFILL_APK, check=True)
     sh(f"settings put secure autofill_service {AUTOFILL_SERVICE}")
+    sh("cmd autofill set log_level verbose")
     time.sleep(2)
     result["service"] = sh("settings get secure autofill_service").strip()
     sh(f"am force-stop {FIELD_PKG}")
@@ -277,11 +278,27 @@ def password_manager_case(name, d0):
     if not frame:
         result["error"] = "no keyboard"
         return result
-    # The first chip starts at the left of the row
-    sh(f"input tap {int(frame[0] + 60 * d0)} {int(frame[1] + 16 * d0)}")
+    # The first chip starts at the left of the row, which is as wide as the keyboard: five
+    # columns of keys, centred on the screen (the IME window itself spans the whole width)
+    w0, _ = screen_size()
+    left = w0 / 2 - 2.5 * CUSTOM["key_width_v18"] * d0
+    result["chip_tap"] = [int(left + 60 * d0), int(frame[1] + 16 * d0)]
+    sh(f"input tap {result['chip_tap'][0]} {result['chip_tap'][1]}")
     time.sleep(3)
     shot(f"{name}-password-manager-filled")
     result["text_after_tap"] = field_text()
+    if result["text_after_tap"] != "test-user":
+        # A slower press, in case a quick tap doesn't reach the password manager's chip
+        x, y = result["chip_tap"]
+        sh(f"input motionevent DOWN {x} {y}")
+        time.sleep(0.15)
+        sh(f"input motionevent UP {x} {y}")
+        time.sleep(3)
+        shot(f"{name}-password-manager-filled-2")
+        result["text_after_second_press"] = field_text()
+    save(f"{name}-autofill-logcat.txt", adb("logcat", "-d", "-s", "AutofillSession", "AutofillManager",
+                                           "AutofillManagerService", "AutofillInlineSuggestionsRequestSession",
+                                           "InlineSuggestionSession", "RemoteInlineSuggestionUi", "FakeAutofill"))
     save(f"{name}-autofill-dumpsys.txt", sh("dumpsys autofill"))
     result["service_log"] = [
         line for line in adb("logcat", "-d", "-s", "FakeAutofill").splitlines() if "FakeAutofill" in line
