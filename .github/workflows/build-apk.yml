@@ -39,7 +39,8 @@ jobs:
         id: build
         run: |
           set -o pipefail
-          ./gradlew assembleDebug assemblePersonal --stacktrace 2>&1 | tee build-log.txt
+          # One build at a time: both read and write the same settings database schema file
+          { ./gradlew assembleDebug --stacktrace && ./gradlew assemblePersonal --stacktrace; } 2>&1 | tee build-log.txt
 
       # What the app may do, from the built APK's manifest: it must not ask for internet access
       - name: Check permissions
