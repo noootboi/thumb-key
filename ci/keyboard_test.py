@@ -101,8 +101,14 @@ def find_edit_text():
 
 
 def field_text():
-    sh("uiautomator dump /sdcard/ui.xml")
-    xml = sh("cat /sdcard/ui.xml")
+    xml = ""
+    for _ in range(3):
+        sh("rm -f /sdcard/ui.xml")
+        sh("uiautomator dump /sdcard/ui.xml")
+        xml = sh("cat /sdcard/ui.xml")
+        if "EditText" in xml:
+            break
+        time.sleep(2)
     m = re.search(r'text="([^"]*)"[^>]*class="android.widget.EditText"', xml) or re.search(
         r'class="android.widget.EditText"[^>]*text="([^"]*)"', xml
     )
@@ -276,6 +282,10 @@ def password_manager_case(name, d0):
     time.sleep(3)
     shot(f"{name}-password-manager-filled")
     result["text_after_tap"] = field_text()
+    save(f"{name}-autofill-dumpsys.txt", sh("dumpsys autofill"))
+    result["service_log"] = [
+        line for line in adb("logcat", "-d", "-s", "FakeAutofill").splitlines() if "FakeAutofill" in line
+    ][-6:]
     sh("settings delete secure autofill_service")
     return result
 
@@ -314,6 +324,7 @@ def run(name, apk, custom, suggestions, fields=False):
         result["fields"] = field_cases(name)
         crashes = re.findall(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", adb("logcat", "-d", "-b", "crash"), re.S)
         result["crashes"] = crashes[:3]
+        result["not_responding_boxes"] = anr_windows()
         return result
     sh(f"am start -W -n {PKG}/com.dessalines.thumbkey.MainActivity")
     time.sleep(4)
@@ -412,10 +423,48 @@ def run(name, apk, custom, suggestions, fields=False):
     save(f"{name}-logcat.txt", adb("logcat", "-d"))
     crashes = re.findall(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", adb("logcat", "-d", "-b", "crash"), re.S)
     result["crashes"] = crashes[:3]
+    result["not_responding_boxes"] = anr_windows()
     return result
 
 
+def prepare_emulator():
+    """Keeps the emulator's own apps out of the way of the test.
+
+    On the CI emulator the Pixel Launcher stops answering, and its "isn't responding" box then
+    sits over every app, takes the taps meant for the keyboard and is what uiautomator dumps in
+    place of the test's text box. Hiding error boxes stops that; the test never needs the launcher.
+    """
+    for _ in range(60):
+        if sh("getprop sys.boot_completed").strip() == "1" and "package:" in sh("pm path android"):
+            break
+        time.sleep(2)
+    sh("settings put global hide_error_dialogs 1")
+    sh("settings put secure anr_show_background 0")
+    sh("settings put secure spell_checker_enabled 0")
+    for setting in ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]:
+        sh(f"settings put global {setting} 0")
+    # Let the boot-time work settle before the first app opens
+    time.sleep(20)
+    sh("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+    save("emulator-setup.txt", "\n".join(
+        f"{k}: {sh(c).strip()}" for k, c in [
+            ("hide_error_dialogs", "settings get global hide_error_dialogs"),
+            ("sdk", "getprop ro.build.version.sdk"),
+            ("image", "getprop ro.build.fingerprint"),
+            ("cpus", "nproc"),
+            ("memory", "grep MemTotal /proc/meminfo"),
+            ("load", "cat /proc/loadavg"),
+        ]
+    ))
+
+
+def anr_windows():
+    """Names of any "isn't responding" boxes showing now."""
+    return re.findall(r"Application Not Responding: (\S+)\}", sh("dumpsys window windows"))
+
+
 def main():
+    prepare_emulator()
     fork = sys.argv[2]
     upstream = sys.argv[3]
     global AUTOFILL_APK

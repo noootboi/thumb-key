@@ -4,6 +4,7 @@ import android.app.PendingIntent;
 import android.app.assist.AssistStructure;
 import android.content.Intent;
 import android.os.CancellationSignal;
+import android.util.Log;
 import android.service.autofill.AutofillService;
 import android.service.autofill.Dataset;
 import android.service.autofill.FillCallback;
@@ -31,6 +32,8 @@ public class FakeAutofillService extends AutofillService {
             id = focused(structure.getWindowNodeAt(i).getRootViewNode());
         }
         InlineSuggestionsRequest inline = request.getInlineSuggestionsRequest();
+        Log.d("FakeAutofill", "Fill request: focused=" + (id != null) + " inline=" + (inline != null)
+                + " specs=" + (inline == null ? 0 : inline.getInlinePresentationSpecs().size()));
         if (id == null || inline == null || inline.getInlinePresentationSpecs().isEmpty()) {
             callback.onSuccess(null);
             return;

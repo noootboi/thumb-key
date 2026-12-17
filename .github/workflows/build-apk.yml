@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - claude/project-thread-9ucw3r
+      - claude/project-thread-am3ivf
   workflow_dispatch:
 
 permissions:
@@ -132,8 +133,13 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
+          # More than the default 2 cores and 2 GB, so the emulator's own apps keep up
+          cores: 4
+          ram-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-spellchecker: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
           script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk
 
       - name: Post the results
