@@ -62,6 +62,7 @@ fun SuggestionBar(
                 .height(height)
                 .background(MaterialTheme.colorScheme.surface),
     ) {
+        val rowWidth = maxWidth
         // Each word's room: its own width at the chosen size, plus space around it to tap
         val sized =
             suggestions.take(count).map { s ->
@@ -80,7 +81,7 @@ fun SuggestionBar(
         var used = 0.dp
         for (slot in sized) {
             val add = slot.width + if (shown.isEmpty()) 0.dp else DIVIDER
-            if (shown.isNotEmpty() && used + add > maxWidth) break
+            if (shown.isNotEmpty() && used + add > rowWidth) break
             shown.add(slot)
             used += add
         }
@@ -98,8 +99,8 @@ fun SuggestionBar(
                 val s = slot.suggestion
                 // Only a lone word wider than the whole row shrinks
                 val size =
-                    if (slot.width > maxWidth) {
-                        (wanted * (maxWidth - SLOT_PADDING * 2).value / (slot.width - SLOT_PADDING * 2).value).coerceAtLeast(8f)
+                    if (slot.width > rowWidth) {
+                        (wanted * (rowWidth - SLOT_PADDING * 2).value / (slot.width - SLOT_PADDING * 2).value).coerceAtLeast(8f)
                     } else {
                         wanted
                     }
@@ -162,7 +163,14 @@ private fun styleOf(
 
 // Best in the middle, then the next ones alternating left and right of it: ranks 3 1 0 2 4 for five
 private fun <T> arrange(ranked: List<T>): List<T> {
-    val left = ranked.indices.filter { it % 2 == 1 }.reversed().map { ranked[it] }
-    val right = ranked.indices.filter { it > 0 && it % 2 == 0 }.map { ranked[it] }
+    val left =
+        ranked.indices
+            .filter { it % 2 == 1 }
+            .reversed()
+            .map { ranked[it] }
+    val right =
+        ranked.indices
+            .filter { it > 0 && it % 2 == 0 }
+            .map { ranked[it] }
     return left + listOfNotNull(ranked.firstOrNull()) + right
 }
