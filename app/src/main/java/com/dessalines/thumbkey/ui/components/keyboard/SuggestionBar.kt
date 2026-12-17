@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,26 +77,25 @@ fun SuggestionBar(
                     }
                 Slot(s, label, maxOf(textWidth + SLOT_PADDING * 2, MIN_SLOT))
             }
-        // As many of the best as fit, in their order
-        val shown = ArrayList<Slot>()
-        var used = 0.dp
-        for (slot in sized) {
-            val add = slot.width + if (shown.isEmpty()) 0.dp else DIVIDER
-            if (shown.isNotEmpty() && used + add > rowWidth) break
-            shown.add(slot)
-            used += add
+        // The best stays in the exact middle. The next ones alternate left and right of it,
+        // as many as fit with both sides kept the same width
+        val best = sized.firstOrNull()
+        val left = ArrayList<Slot>()
+        val right = ArrayList<Slot>()
+        var leftUsed = 0.dp
+        var rightUsed = 0.dp
+        for ((i, slot) in sized.withIndex()) {
+            if (i == 0 || best == null) continue
+            val add = slot.width + DIVIDER
+            val newLeft = if (i % 2 == 1) leftUsed + add else leftUsed
+            val newRight = if (i % 2 == 0) rightUsed + add else rightUsed
+            if (best.width + maxOf(newLeft, newRight) * 2 > rowWidth) break
+            if (i % 2 == 1) left.add(0, slot) else right.add(slot)
+            leftUsed = newLeft
+            rightUsed = newRight
         }
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            arrange(shown).forEachIndexed { i, slot ->
-                if (i > 0) {
-                    VerticalDivider(
-                        modifier = Modifier.fillMaxHeight(0.5f),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                }
+        val word =
+            @Composable { slot: Slot, m: Modifier ->
                 val s = slot.suggestion
                 // Only a lone word wider than the whole row shrinks
                 val size =
@@ -107,9 +107,7 @@ fun SuggestionBar(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier =
-                        Modifier
-                            // Spare room is shared out by width, so every word keeps its own
-                            .weight(slot.width.value)
+                        m
                             .fillMaxHeight()
                             .semantics { role = Role.Button }
                             .pointerInput(s) {
@@ -132,6 +130,51 @@ fun SuggestionBar(
                         softWrap = false,
                         overflow = TextOverflow.Clip,
                     )
+                }
+            }
+        val divider =
+            @Composable {
+                VerticalDivider(
+                    modifier = Modifier.fillMaxHeight(0.5f),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+            }
+        if (best != null) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (left.isEmpty() && right.isEmpty()) {
+                    word(best, Modifier.weight(1f))
+                } else {
+                    // The two sides share the spare room equally, each word by its width
+                    Row(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        left.forEachIndexed { i, slot ->
+                            if (i > 0) divider()
+                            word(slot, Modifier.weight(slot.width.value))
+                        }
+                    }
+                    if (left.isNotEmpty()) divider()
+                    word(best, Modifier.width(best.width))
+                    if (right.isNotEmpty()) divider()
+                    Row(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        right.forEachIndexed { i, slot ->
+                            if (i > 0) divider()
+                            word(slot, Modifier.weight(slot.width.value))
+                        }
+                    }
                 }
             }
         }
@@ -160,17 +203,3 @@ private fun styleOf(
         fontWeight = if (s.autoCorrect) FontWeight.Bold else FontWeight.Normal,
     ),
 )
-
-// Best in the middle, then the next ones alternating left and right of it: ranks 3 1 0 2 4 for five
-private fun <T> arrange(ranked: List<T>): List<T> {
-    val left =
-        ranked.indices
-            .filter { it % 2 == 1 }
-            .reversed()
-            .map { ranked[it] }
-    val right =
-        ranked.indices
-            .filter { it > 0 && it % 2 == 0 }
-            .map { ranked[it] }
-    return left + listOfNotNull(ranked.firstOrNull()) + right
-}
