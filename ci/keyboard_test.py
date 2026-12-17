@@ -287,7 +287,7 @@ def password_manager_case(name, d0):
     time.sleep(3)
     shot(f"{name}-password-manager-filled")
     result["text_after_tap"] = field_text()
-    if result["text_after_tap"] != "test-user":
+    if result["text_after_tap"] != "quikc":
         # A slower press, in case a quick tap doesn't reach the password manager's chip
         x, y = result["chip_tap"]
         sh(f"input motionevent DOWN {x} {y}")
@@ -296,6 +296,13 @@ def password_manager_case(name, d0):
         time.sleep(3)
         shot(f"{name}-password-manager-filled-2")
         result["text_after_second_press"] = field_text()
+    if "quikc" in (result.get("text_after_second_press") or result["text_after_tap"] or ""):
+        # A space after a filled login: the username must stay as the password manager put it
+        space = (w0 // 2, int(frame[1] + 32 * d0 + 3.5 * CUSTOM["key_height_v18"] * d0))
+        sh(f"input tap {space[0]} {space[1]}")
+        time.sleep(2)
+        result["text_after_space"] = field_text()
+        shot(f"{name}-password-manager-after-space")
     save(f"{name}-autofill-logcat.txt", adb("logcat", "-d", "-s", "AutofillSession", "AutofillManager",
                                            "AutofillManagerService", "AutofillInlineSuggestionsRequestSession",
                                            "InlineSuggestionSession", "RemoteInlineSuggestionUi", "FakeAutofill"))

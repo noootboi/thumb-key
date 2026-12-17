@@ -30,7 +30,22 @@ class PredictionController(
         private set
 
     // The password manager's login chips, shown in place of words while there are any
-    var autofillViews by mutableStateOf<List<View>>(emptyList())
+    private var autofillState by mutableStateOf<List<View>>(emptyList())
+
+    // A box where the password manager offers logins is a login box: a username it fills must
+    // not be autocorrected or learned when a space follows
+    private var loginBox = false
+
+    var autofillViews: List<View>
+        get() = autofillState
+        set(value) {
+            autofillState = value
+            if (value.isNotEmpty()) {
+                loginBox = true
+                autocorrectHere = false
+                learnHere = false
+            }
+        }
 
     private var active = false
     private var autocorrectHere = false
@@ -56,8 +71,8 @@ class PredictionController(
         // Layouts that build characters as they're typed, like Hangul, keep their own composing text
         val composes = ime.currentKeyboardDefinition?.settings?.textProcessor != null
         active = settings.enabled && !composes && info != null && isTextField(info)
-        autocorrectHere = active && settings.autocorrect && info != null && allowsAutocorrect(info)
-        learnHere = active && settings.learning && info != null && !isPrivate(info)
+        autocorrectHere = active && !loginBox && settings.autocorrect && info != null && allowsAutocorrect(info)
+        learnHere = active && !loginBox && settings.learning && info != null && !isPrivate(info)
         barVisible = active
         if (info != null) {
             Log.d(
@@ -76,6 +91,7 @@ class PredictionController(
     fun onFinishInputView() {
         suggestions = emptyList()
         autofillViews = emptyList()
+        loginBox = false
         lastCorrection = null
         PredictionStore.saveIfNeeded(ime)
     }

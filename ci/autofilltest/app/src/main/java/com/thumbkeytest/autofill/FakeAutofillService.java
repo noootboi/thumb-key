@@ -21,7 +21,7 @@ import android.widget.inline.InlinePresentationSpec;
 import androidx.autofill.inline.UiVersions;
 import androidx.autofill.inline.v1.InlineSuggestionUi;
 
-// Offers one made-up login, "test-user", for whichever text box has focus, as a chip the
+// Offers one made-up login, "quikc", for whichever text box has focus, as a chip the
 // keyboard shows
 public class FakeAutofillService extends AutofillService {
     @Override
@@ -47,16 +47,16 @@ public class FakeAutofillService extends AutofillService {
                 this, 0, new Intent(), PendingIntent.FLAG_IMMUTABLE);
         InlinePresentation chip = new InlinePresentation(
                 InlineSuggestionUi.newContentBuilder(attribution)
-                        .setTitle("test-user")
+                        .setTitle("quikc")
                         .setSubtitle("Test logins")
                         .build()
                         .getSlice(),
                 spec,
                 false);
         RemoteViews menu = new RemoteViews(getPackageName(), android.R.layout.simple_list_item_1);
-        menu.setTextViewText(android.R.id.text1, "test-user");
+        menu.setTextViewText(android.R.id.text1, "quikc");
         Dataset dataset = new Dataset.Builder()
-                .setValue(id, AutofillValue.forText("test-user"), menu, chip)
+                .setValue(id, AutofillValue.forText("quikc"), menu, chip)
                 .build();
         callback.onSuccess(new FillResponse.Builder().addDataset(dataset).build());
     }
