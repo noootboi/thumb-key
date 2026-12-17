@@ -25,8 +25,11 @@ android {
         applicationId = "com.dessalines.thumbkey"
         minSdk = 24
         targetSdk = 37
-        versionCode = 194
-        versionName = "6.1.0"
+        // GitHub numbers each fork build, so every new build has a higher version than the last
+        // and installs over it as an update. A build on a computer keeps the upstream version.
+        val forkBuild = System.getenv("FORK_BUILD_NUMBER")?.toIntOrNull()
+        versionCode = if (forkBuild != null) 194_000 + forkBuild else 194
+        versionName = if (forkBuild != null) "6.1.0-fork.$forkBuild" else "6.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -84,7 +87,8 @@ android {
         create("personal") {
             initWith(getByName("debug"))
             isDebuggable = false
-            versionNameSuffix = " (fork)"
+            // The version already says it's the fork
+            versionNameSuffix = ""
             matchingFallbacks += listOf("debug")
         }
     }

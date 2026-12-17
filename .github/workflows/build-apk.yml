@@ -37,6 +37,9 @@ jobs:
 
       - name: Build debug APK
         id: build
+        env:
+          # Each run's number becomes the build's version, so every build updates the last
+          FORK_BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -o pipefail
           # One build at a time: both read and write the same settings database schema file
@@ -177,6 +180,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
           script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/debug/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk "$(ls fork-apk/personal/*.apk | head -n 1)"
 
+      # Only a build that passes every check is released for the phone to update to
+      - name: Check the results
+        run: python3 -I ci/check_results.py test-results/results.json
+
       - name: Post the results
         if: always()
         env:
@@ -190,3 +197,30 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Fork keyboard test" \
             --notes "Emulator test of ${GITHUB_SHA::7}."
+
+  # Each build that passed every emulator check gets its own numbered release, with the phone
+  # build as its only APK. An updater app on the phone (such as Obtainium) follows these releases
+  # and installs new versions, so the keyboard itself never needs internet access.
+  release:
+    needs: [build, emulator-test]
+    if: github.ref == 'refs/heads/claude/project-thread-9ucw3r'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fork-apk
+          path: fork-apk
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="6.1.0-fork.${{ github.run_number }}"
+          apk="thumbkey-fork-$version.apk"
+          cp "$(ls fork-apk/personal/*.apk | head -n 1)" "$apk"
+          gh release create "v$version" "$apk" \
+            --target "$GITHUB_SHA" \
+            --latest \
+            --title "Thumbkey fork $version" \
+            --notes "Built from ${GITHUB_SHA::7} and passed every emulator check. Installs over earlier versions of the fork and keeps its settings and learned words."

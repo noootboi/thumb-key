@@ -1,0 +1,61 @@
+"""
+Checks the emulator test's results.json and fails if anything isn't as it should be, so only a
+build that passed every check is released for the phone to update to.
+"""
+
+import json
+import sys
+
+results = json.load(open(sys.argv[1]))
+problems = []
+
+
+def expect(name, what, got, want):
+    if got != want:
+        problems.append(f"{name}: {what} was {got!r}, expected {want!r}")
+
+
+by_name = {r["scenario"][0]: r for r in results}
+for letter in "ABCDEFGH":
+    if letter not in by_name:
+        problems.append(f"scenario {letter} missing")
+
+for r in results:
+    name = r["scenario"]
+    expect(name, "crashes", r.get("crashes"), [])
+    expect(name, "not-responding boxes", r.get("not_responding_boxes"), [])
+    if "thumbkey_shown" in r:
+        expect(name, "keyboard shown", r["thumbkey_shown"], True)
+    fields = r.get("fields")
+    if name[0] in "FG":
+        if not fields:
+            problems.append(f"{name}: no text box results")
+            continue
+        for case in ["no-suggestions-flag", "no-learning-flag", "short-message"]:
+            expect(name, case, fields.get(case, {}).get("text"), "quick ")
+        password = fields.get("password", {}).get("text") or ""
+        if "quick" in password or not password:
+            problems.append(f"{name}: password box was {password!r}")
+        pm = fields.get("password_manager", {})
+        filled = pm.get("text_after_second_press") or pm.get("text_after_tap")
+        expect(name, "login filled", filled, "quikc")
+        expect(name, "login after space", pm.get("text_after_space"), "quikc ")
+    if name[0] == "G":
+        flags = " ".join(r.get("upgrade", {}).get("flags") or ["?"])
+        if "DEBUGGABLE" in flags or flags == "?":
+            problems.append(f"{name}: phone build flags {flags!r}")
+    if name[0] in "CH":
+        ac = r.get("autocorrect") or {}
+        expect(name, "split word", ac.get("after_helloiworld_space"), "hello world ")
+        expect(name, "typo", ac.get("after_quikc_space"), "hello world quick ")
+        expect(name, "longer form", ac.get("after_tapping_middle_ending"), "hello world quickly ")
+    if name[0] in "ABCH":
+        layouts = [x[0] if isinstance(x, list) else x for x in r.get("layouts_after_switch") or []]
+        if sorted(layouts) != [21, 74, 187]:
+            problems.append(f"{name}: layouts after switching were {layouts!r}")
+
+if problems:
+    print("Checks failed:")
+    print("\n".join(problems))
+    sys.exit(1)
+print(f"All checks passed for {len(results)} scenarios")
