@@ -75,6 +75,39 @@ jobs:
             --title "Fork build ($result)" \
             --notes "Debug build of ${GITHUB_SHA::7}: $result."
 
+      # The upstream code this fork is built on, for comparison in the emulator test. It never
+      # changes, so it's built once and kept
+      - name: Restore upstream APK
+        id: upstream-cache
+        uses: actions/cache@v4
+        with:
+          path: upstream.apk
+          key: thumbkey-upstream-apk-54ce2c321987c6b353b38b18edb3f66c42410251
+
+      - name: Build upstream APK
+        if: steps.upstream-cache.outputs.cache-hit != 'true'
+        run: |
+          git fetch --no-tags --depth=1 origin 54ce2c321987c6b353b38b18edb3f66c42410251
+          git worktree add ../upstream 54ce2c321987c6b353b38b18edb3f66c42410251
+          cd ../upstream
+          # Google's Maven sometimes fails to answer; try up to three times
+          for i in 1 2 3; do ./gradlew assembleDebug $([ "$i" != 1 ] && echo --refresh-dependencies) && break; [ "$i" = 3 ] && exit 1; sleep 30; done
+          cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/upstream.apk"
+
+      # A stand-in password manager that offers one made-up login for any text box
+      - name: Build test password manager
+        run: |
+          for i in 1 2 3; do ./gradlew -p ci/autofilltest assembleDebug $([ "$i" != 1 ] && echo --refresh-dependencies) && break; [ "$i" = 3 ] && exit 1; sleep 30; done
+          cp ci/autofilltest/app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/autofilltest.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-apks
+          path: |
+            upstream.apk
+            autofilltest.apk
+          if-no-files-found: error
+
   # Runs the keyboard on an emulator, with custom key sizes and three layouts, beside the
   # upstream code it's built from, and posts screenshots and measurements as
   # the "fork-test" pre-release
@@ -89,37 +122,21 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: gradle/actions/setup-gradle@v4
-
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: thumbkey-fork-debug-keystore-v1
-
       - uses: actions/download-artifact@v4
         with:
           name: fork-apk
           path: fork-apk
 
-      # The upstream code this fork is built on, for comparison
-      - name: Build upstream APK
-        run: |
-          git fetch --no-tags --depth=1 origin 54ce2c321987c6b353b38b18edb3f66c42410251
-          git worktree add ../upstream 54ce2c321987c6b353b38b18edb3f66c42410251
-          cd ../upstream
-          # Google's Maven sometimes fails to answer on the runner; try up to three times
-          for i in 1 2 3; do ./gradlew assembleDebug $([ "$i" != 1 ] && echo --refresh-dependencies) && break; [ "$i" = 3 ] && exit 1; sleep 30; done
-          cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/upstream.apk"
-
       # A one-screen app whose text box is set up like other apps' message boxes
       - name: Build field test app
         run: ci/build_fieldtest.sh "$GITHUB_WORKSPACE/fieldtest.apk"
 
-      # A stand-in password manager that offers one made-up login for any text box
-      - name: Build test password manager
-        run: |
-          for i in 1 2 3; do ./gradlew -p ci/autofilltest assembleDebug $([ "$i" != 1 ] && echo --refresh-dependencies) && break; [ "$i" = 3 ] && exit 1; sleep 30; done
-          cp ci/autofilltest/app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/autofilltest.apk"
+      # The upstream build and the stand-in password manager come from the build job, so
+      # this job downloads nothing from Google's Maven
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-apks
+          path: .
 
       - name: Enable KVM
         run: |
