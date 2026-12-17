@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. The learned words, word pairs and text shortcuts stay on the phone:
+     they go to no cloud backup. Settings are backed up as before. -->
+<full-backup-content>
+    <exclude domain="file" path="learned_words.txt" />
+    <exclude domain="file" path="learned_words.txt.tmp" />
+</full-backup-content>

@@ -314,7 +314,7 @@ def password_manager_case(name, d0):
     return result
 
 
-def run(name, apk, custom, suggestions, fields=False):
+def run(name, apk, custom, suggestions, fields=False, upgrade_to=None):
     print(f"== {name}", flush=True)
     result = {"scenario": name}
     adb("uninstall", PKG)
@@ -333,6 +333,15 @@ def run(name, apk, custom, suggestions, fields=False):
         sh("chmod 644 /data/local/tmp/predictions.xml")
         sh(f"run-as {PKG} mkdir -p shared_prefs")
         sh(f"run-as {PKG} cp /data/local/tmp/predictions.xml shared_prefs/predictions.xml")
+    if upgrade_to:
+        # The build for the phone, installed over the debuggable one as an update: it must keep
+        # the settings and must not let anything read its private files over USB
+        adb("install", "-r", upgrade_to, check=True)
+        result["upgrade"] = {
+            "version": re.findall(r"versionName=(.*)", sh(f"dumpsys package {PKG}"))[:1],
+            "flags": re.findall(r"pkgFlags=\[(.*?)\]", sh(f"dumpsys package {PKG}"))[:1],
+            "run_as": sh(f"run-as {PKG} ls").strip(),
+        }
     out = sh(f"ime enable {IME}") + sh(f"ime set {IME}")
     if IME not in sh("ime list -s"):
         # Falls back to the settings the IME commands would change
@@ -463,6 +472,8 @@ def prepare_emulator():
             break
         time.sleep(2)
     sh("settings put global hide_error_dialogs 1")
+    # The keyboard only logs which kind of text box it's in when this is switched on
+    sh("setprop log.tag.ThumbkeyPredictions DEBUG")
     sh("settings put secure anr_show_background 0")
     sh("settings put secure spell_checker_enabled 0")
     for setting in ["window_animation_scale", "transition_animation_scale", "animator_duration_scale"]:
@@ -494,10 +505,15 @@ def main():
     global AUTOFILL_APK
     fieldtest = sys.argv[4] if len(sys.argv) > 4 else None
     AUTOFILL_APK = sys.argv[5] if len(sys.argv) > 5 else None
+    personal = sys.argv[6] if len(sys.argv) > 6 else None
     results = []
     if fieldtest:
         adb("install", "-r", "-t", fieldtest, check=True)
         results.append(run("F-fork-other-apps-text-boxes", fork, True, True, fields=True))
+        if personal:
+            results.append(
+                run("G-phone-build-over-debug-build", fork, True, True, fields=True, upgrade_to=personal)
+            )
     results += [
         run("A-upstream-custom-settings", upstream, True, None),
         run("B-fork-custom-settings-suggestions-off", fork, True, False),

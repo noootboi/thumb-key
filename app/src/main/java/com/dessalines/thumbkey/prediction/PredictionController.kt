@@ -74,7 +74,9 @@ class PredictionController(
         autocorrectHere = active && !loginBox && settings.autocorrect && info != null && allowsAutocorrect(info)
         learnHere = active && !loginBox && settings.learning && info != null && !isPrivate(info)
         barVisible = active
-        if (info != null) {
+        // Which app and kind of box only reach the log when it's switched on over USB debugging
+        // (adb shell setprop log.tag.ThumbkeyPredictions DEBUG), as the emulator test does
+        if (info != null && Log.isLoggable(TAG, Log.DEBUG)) {
             Log.d(
                 TAG,
                 "Field in ${info.packageName}: inputType=0x${Integer.toHexString(info.inputType)} " +

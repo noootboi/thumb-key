@@ -90,7 +90,7 @@ object InlineAutofill {
         onReady: (List<View>) -> Unit,
     ) {
         val list = response.inlineSuggestions
-        Log.d("ThumbkeyPredictions", "Password manager chips: ${list.size}")
+        if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "Password manager chips: ${list.size}")
         if (list.isEmpty()) {
             onReady(emptyList())
             return
@@ -114,4 +114,5 @@ object InlineAutofill {
 
     private const val CHIP_HEIGHT_DP = 30f
     private const val MAX_SUGGESTIONS = 6
+    private const val LOG_TAG = "ThumbkeyPredictions"
 }

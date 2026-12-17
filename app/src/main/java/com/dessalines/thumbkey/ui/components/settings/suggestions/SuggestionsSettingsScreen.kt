@@ -128,7 +128,7 @@ fun SuggestionsSettingsScreen(navController: NavController) {
                     val text =
                         withContext(Dispatchers.IO) {
                             runCatching {
-                                ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+                                ctx.contentResolver.openInputStream(uri)?.use { readLimited(it) }
                             }.getOrNull()
                         }
                     val words = if (text == null) -1 else e.personal.load(text, merge = true)
@@ -358,4 +358,20 @@ private fun ShortcutDialog(
             }
         },
     )
+}
+
+// A learned words file is far smaller than this; anything bigger isn't one
+private const val MAX_IMPORT_BYTES = 5 * 1024 * 1024
+
+/** Reads a whole file to import, or returns null if it's too big to be a learned words file. */
+private fun readLimited(input: java.io.InputStream): String? {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        out.write(buf, 0, n)
+        if (out.size() > MAX_IMPORT_BYTES) return null
+    }
+    return out.toByteArray().decodeToString()
 }

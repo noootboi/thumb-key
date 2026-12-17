@@ -39,7 +39,15 @@ jobs:
         id: build
         run: |
           set -o pipefail
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee build-log.txt
+          ./gradlew assembleDebug assemblePersonal --stacktrace 2>&1 | tee build-log.txt
+
+      # What the app may do, from the built APK's manifest: it must not ask for internet access
+      - name: Check permissions
+        run: |
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)aapt2
+          apk=$(ls app/build/outputs/apk/personal/*.apk | head -n 1)
+          { echo "Permissions of $(basename "$apk"):"; "$aapt2" dump permissions "$apk"; echo; echo "Debuggable:"; "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -i debuggable || echo "not set (off)"; } | tee permissions.txt
+          if grep -q "android.permission.INTERNET" permissions.txt; then echo "The APK asks for internet access"; exit 1; fi
 
       - name: Check Kotlin formatting
         if: always()
@@ -51,7 +59,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: fork-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/personal/*.apk
 
       - name: Post the build
         if: always()
@@ -60,6 +70,12 @@ jobs:
         run: |
           files="build-log.txt"
           [ -f lint-log.txt ] && files="$files lint-log.txt"
+          [ -f permissions.txt ] && files="$files permissions.txt"
+          personal=$(ls app/build/outputs/apk/personal/*.apk 2>/dev/null | head -n 1 || true)
+          if [ -n "$personal" ]; then
+            cp "$personal" thumbkey-fork.apk
+            files="$files thumbkey-fork.apk"
+          fi
           apk=$(ls app/build/outputs/apk/debug/*.apk 2>/dev/null | head -n 1 || true)
           if [ -n "$apk" ]; then
             cp "$apk" thumbkey-fork-debug.apk
@@ -73,7 +89,7 @@ jobs:
             --prerelease \
             --target "$GITHUB_SHA" \
             --title "Fork build ($result)" \
-            --notes "Debug build of ${GITHUB_SHA::7}: $result."
+            --notes "Build of ${GITHUB_SHA::7}: $result. thumbkey-fork.apk is the one to install; thumbkey-fork-debug.apk is the debuggable build the emulator test uses."
 
       # The upstream code this fork is built on, for comparison in the emulator test. It never
       # changes, so it's built once and kept
@@ -158,7 +174,7 @@ jobs:
           disable-spellchecker: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk
+          script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/debug/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk "$(ls fork-apk/personal/*.apk | head -n 1)"
 
       - name: Post the results
         if: always()

@@ -78,6 +78,15 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = " (DEBUG)"
         }
+        // The build to install on a phone: the same app id and signing key as the debug build,
+        // so it installs over it and keeps its settings and learned words, but not debuggable,
+        // so nothing over USB can read its private files the way the debug build allows
+        create("personal") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            versionNameSuffix = " (fork)"
+            matchingFallbacks += listOf("debug")
+        }
     }
 
     lint {
