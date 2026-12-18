@@ -129,7 +129,9 @@ def read_layout():
             os.remove(path)
     try:
         c = sqlite3.connect(os.path.join(tmp, "thumbkey"))
-        row = c.execute("select keyboard_layout, keyboard_layouts, key_width_v18, key_height_v18, auto_size_keys from AppSettings").fetchone()
+        row = c.execute(
+            "select keyboard_layout, keyboard_layouts, key_width_v18, key_height_v18, auto_size_keys, position from AppSettings"
+        ).fetchone()
         c.close()
         return row
     except Exception as e:
@@ -320,9 +322,14 @@ def password_manager_case(name, d0):
 BAR = {"height": 32, "width": 100}
 
 
-def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None):
+def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None, layouts=None, cycle=None):
     print(f"== {name}", flush=True)
     result = {"scenario": name}
+    # The usual three layouts, or others in their place for this scenario
+    CUSTOM.update({"keyboard_layouts": "21, 187, 74", "keyboard_layout": 187})
+    if layouts:
+        CUSTOM.update({"keyboard_layouts": ", ".join(str(x) for x in layouts), "keyboard_layout": layouts[0]})
+        result["layouts_set"] = list(layouts)
     BAR.update({"height": 32, "width": 100})
     if bar:
         BAR.update(bar)
@@ -348,6 +355,20 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None)
         sh("chmod 644 /data/local/tmp/predictions.xml")
         sh(f"run-as {PKG} mkdir -p shared_prefs")
         sh(f"run-as {PKG} cp /data/local/tmp/predictions.xml shared_prefs/predictions.xml")
+    if cycle:
+        # The positions that the move key may cycle through
+        items = "".join(f"<string>{p}</string>" for p in cycle)
+        local = os.path.join(OUT, "_fork_prefs.xml")
+        with open(local, "w") as f:
+            f.write(
+                "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+                f'    <set name="cycle_positions">{items}</set>\n</map>\n'
+            )
+        result["cycle_positions"] = list(cycle)
+        adb("push", local, "/data/local/tmp/fork_settings.xml", check=True)
+        sh("chmod 644 /data/local/tmp/fork_settings.xml")
+        sh(f"run-as {PKG} mkdir -p shared_prefs")
+        sh(f"run-as {PKG} cp /data/local/tmp/fork_settings.xml shared_prefs/fork_settings.xml")
     if upgrade_to:
         # The build for the phone, installed over the debuggable one as an update: it must keep
         # the settings and must not let anything read its private files over USB
@@ -455,10 +476,10 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None)
         result["swipe_from"] = [int(x), int(y)]
         result["layouts_after_switch"] = []
         for i in range(3):
-            # The two-sided layout (187) has the key in its first column; the others are four
-            # columns wide, with it in the last
+            # The two-sided layouts (187, and the fork's 229 and 230) have the key in their
+            # first column; the others are four columns wide, with it in the last
             current = read_layout()
-            if isinstance(current, tuple) and current[0] != 187:
+            if isinstance(current, tuple) and current[0] not in (187, 229, 230):
                 x = w / 2 + 1.5 * key_w
             else:
                 x = w / 2 - 2 * key_w
@@ -468,6 +489,18 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None)
             result["layouts_after_switch"].append(read_layout())
             f2, _ = ime_frame()
             result.setdefault("frames_after_switch", []).append(f2)
+        if cycle and isinstance(read_layout(), tuple):
+            # Swipes right on the top-left key, which moves the keyboard to the next chosen
+            # position. Center (0) then Right (1), whose top-left key is at the screen's right
+            result["positions_after_move"] = []
+            for i in range(2):
+                current = read_layout()
+                x = w - 4.5 * key_w if isinstance(current, tuple) and current[5] == 1 else w / 2 - 2 * key_w
+                sh(f"input swipe {int(x)} {int(y)} {int(x + 0.9 * key_w)} {int(y)} 150")
+                time.sleep(3)
+                shot(f"{name}-4-after-move-{i + 1}")
+                after = read_layout()
+                result["positions_after_move"].append(after[5] if isinstance(after, tuple) else after)
     save(f"{name}-logcat.txt", adb("logcat", "-d"))
     crashes = re.findall(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", adb("logcat", "-d", "-b", "crash"), re.S)
     result["crashes"] = crashes[:3]
@@ -535,6 +568,8 @@ def main():
         run("C-fork-custom-settings-suggestions-on", fork, True, True),
         # The suggestion row's own sliders: taller, and only as wide as the keyboard
         run("H-fork-taller-keyboard-width-row", fork, True, True, bar={"height": 56, "width": 0, "count": 7, "font": 22}),
+        # The fork's dual versions of the symbols and compose layouts, with words symbols dual
+        run("I-fork-dual-layouts", fork, True, True, layouts=[229, 187, 230], cycle=["Center", "Right"]),
         run("D-upstream-default-settings", upstream, False, None),
         run("E-fork-default-settings", fork, False, True),
     ]

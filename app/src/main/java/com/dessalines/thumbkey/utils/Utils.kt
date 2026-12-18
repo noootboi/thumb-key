@@ -1475,28 +1475,15 @@ fun performKeyAction(
             }
         }
 
+        // Goes round only the positions chosen in Look and feel
         KeyAction.MoveKeyboard.CycleLeft -> {
-            onChangePosition {
-                when (it) {
-                    KeyboardPosition.Right -> KeyboardPosition.Center
-                    KeyboardPosition.Center -> KeyboardPosition.Left
-                    KeyboardPosition.Left -> KeyboardPosition.Floating
-                    KeyboardPosition.Floating -> KeyboardPosition.Dual
-                    KeyboardPosition.Dual -> KeyboardPosition.Right
-                }
-            }
+            val allowed = PositionCycle.allowed(ime)
+            onChangePosition { PositionCycle.next(it, allowed, rightward = false) }
         }
 
         KeyAction.MoveKeyboard.CycleRight -> {
-            onChangePosition {
-                when (it) {
-                    KeyboardPosition.Left -> KeyboardPosition.Center
-                    KeyboardPosition.Center -> KeyboardPosition.Right
-                    KeyboardPosition.Right -> KeyboardPosition.Dual
-                    KeyboardPosition.Dual -> KeyboardPosition.Floating
-                    KeyboardPosition.Floating -> KeyboardPosition.Left
-                }
-            }
+            val allowed = PositionCycle.allowed(ime)
+            onChangePosition { PositionCycle.next(it, allowed, rightward = true) }
         }
 
         KeyAction.SwitchLanguage -> {

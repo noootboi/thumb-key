@@ -205,6 +205,9 @@
     <string name="suggestions_bar_width">Suggestion row width: %1$d%% of the way to the screen\'s edges</string>
     <string name="suggestions_bar_width_keyboard">Suggestion row width: same as the keyboard</string>
     <string name="suggestions_bar_width_screen">Suggestion row width: full screen</string>
+    <string name="cycle_positions">Positions the move key cycles through</string>
+    <string name="cycle_positions_search">Search positions</string>
+    <string name="cycle_positions_none">No positions found</string>
     <string name="suggestions_bar_count">Suggestions shown: %1$d</string>
     <string name="suggestions_bar_count_description">The most words the row shows at once. It shows as many of the best as fit at your text size. Applies the next time the keyboard opens.</string>
     <string name="suggestions_bar_font">Suggestion text size: %1$d</string>

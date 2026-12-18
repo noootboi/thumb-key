@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.LinearScale
+import androidx.compose.material.icons.outlined.Loop
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Opacity
@@ -42,9 +43,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -81,11 +84,13 @@ import com.dessalines.thumbkey.db.DEFAULT_VIBRATE_ON_TAP
 import com.dessalines.thumbkey.db.LookAndFeelUpdate
 import com.dessalines.thumbkey.db.MAX_KEYBOARD_OPACITY
 import com.dessalines.thumbkey.db.MIN_KEYBOARD_OPACITY
+import com.dessalines.thumbkey.ui.components.common.SearchableMultiSelectListPreference
 import com.dessalines.thumbkey.ui.components.common.TestOutTextField
 import com.dessalines.thumbkey.ui.components.settings.about.SettingsDivider
 import com.dessalines.thumbkey.utils.FloatingHandlePosition
 import com.dessalines.thumbkey.utils.KeyAnimationType
 import com.dessalines.thumbkey.utils.KeyboardPosition
+import com.dessalines.thumbkey.utils.PositionCycle
 import com.dessalines.thumbkey.utils.SimpleTopAppBar
 import com.dessalines.thumbkey.utils.TAG
 import com.dessalines.thumbkey.utils.ThemeColor
@@ -108,6 +113,8 @@ fun LookAndFeelScreen(
     Log.d(TAG, "Got to lookAndFeel activity")
 
     val resources = LocalResources.current
+    val ctx = LocalContext.current
+    var cyclePositions by remember { mutableStateOf(PositionCycle.allowed(ctx)) }
     val settings by appSettingsViewModel.appSettings.observeAsState()
     var themeState = ThemeMode.entries[settings?.theme ?: DEFAULT_THEME]
     var themeColorState = ThemeColor.entries[settings?.themeColor ?: DEFAULT_THEME_COLOR]
@@ -305,6 +312,34 @@ fun LookAndFeelScreen(
                         icon = {
                             Icon(
                                 imageVector = Icons.Outlined.LinearScale,
+                                contentDescription = null,
+                            )
+                        },
+                    )
+
+                    SearchableMultiSelectListPreference(
+                        value = cyclePositions,
+                        onValueChange = {
+                            // Keeps at least one, so the move key always has somewhere to go
+                            val chosen = it.ifEmpty { KeyboardPosition.entries.toSet() }
+                            cyclePositions = chosen
+                            PositionCycle.setAllowed(ctx, chosen)
+                        },
+                        values = KeyboardPosition.entries,
+                        valueToText = { AnnotatedString(resources.getString(it.resId)) },
+                        searchPlaceholder = stringResource(R.string.cycle_positions_search),
+                        emptySearchText = stringResource(R.string.cycle_positions_none),
+                        title = { Text(stringResource(R.string.cycle_positions)) },
+                        summary = {
+                            Text(
+                                KeyboardPosition.entries
+                                    .filter { it in cyclePositions }
+                                    .joinToString(", ") { resources.getString(it.resId) },
+                            )
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Loop,
                                 contentDescription = null,
                             )
                         },

@@ -94,12 +94,14 @@ import com.dessalines.thumbkey.keyboards.KB_EN_SYMBOLS_TWO_HANDS
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_COMPACT
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_COMPOSE
+import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_COMPOSE_DUAL
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_FLIPPED_NUMPAD
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_PROGRAMMING
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_PROGRAMMING_EXPANDED
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_PROGRAMMING_WIDE
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_SHIFT
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_SYMBOLS
+import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_SYMBOLS_DUAL
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_WIDE
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_WIDE_COMPOSE
 import com.dessalines.thumbkey.keyboards.KB_EN_THUMBKEY_WORDS
@@ -496,4 +498,8 @@ enum class KeyboardLayout(
     BNThumbKeyAvro(KB_BN_THUMBKEY_AVRO), // বাংলা avro thumb-key
     DEThumbKey4x3SymNum(KB_DE_THUMBKEY_4x3_SYMNUM), // deutsch thumb-key 4x3 symnum",
     ENSKHyper(KB_EN_SK_HYPER), // english slovenčina hyper
+
+    // Added by this fork, at the end so saved layout numbers stay the same
+    ENThumbKeySymbolsDual(KB_EN_THUMBKEY_SYMBOLS_DUAL), // english thumb-key symbols dual
+    ENThumbKeyComposeDual(KB_EN_THUMBKEY_COMPOSE_DUAL), // english thumb-key compose dual
 }
