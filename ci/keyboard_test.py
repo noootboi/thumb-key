@@ -363,16 +363,16 @@ def run(
         sh("chmod 644 /data/local/tmp/predictions.xml")
         sh(f"run-as {PKG} mkdir -p shared_prefs")
         sh(f"run-as {PKG} cp /data/local/tmp/predictions.xml shared_prefs/predictions.xml")
-    if cycle or numrow:
-        # The positions that the move key may cycle through, and the number row
+    if cycle or numrow is not None:
+        # The positions that the move key may cycle through, and the number row (on by default)
         fork_prefs = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
         if cycle:
             items = "".join(f"<string>{p}</string>" for p in cycle)
             fork_prefs += f'    <set name="cycle_positions">{items}</set>\n'
             result["cycle_positions"] = list(cycle)
-        if numrow:
-            fork_prefs += '    <boolean name="number_row" value="true" />\n'
-            result["number_row"] = True
+        if numrow is not None:
+            fork_prefs += f'    <boolean name="number_row" value="{"true" if numrow else "false"}" />\n'
+            result["number_row"] = numrow
         fork_prefs += "</map>\n"
         local = os.path.join(OUT, "_fork_prefs.xml")
         with open(local, "w") as f:
@@ -514,6 +514,13 @@ def run(
             result["layouts_after_switch"].append(read_layout())
             f2, _ = ime_frame()
             result.setdefault("frames_after_switch", []).append(f2)
+        if numrow and isinstance(read_layout(), tuple) and read_layout()[0] == 187:
+            # Taps the emoji key: the emoji screen should keep about the keyboard's height
+            sh(f"input tap {int(w / 2 - 2 * key_w)} {int(y)}")
+            time.sleep(3)
+            f3, _ = ime_frame()
+            result["frame_in_emoji"] = f3
+            shot(f"{name}-5-emoji")
         if cycle and isinstance(read_layout(), tuple):
             # Swipes right on the top-left key, which moves the keyboard to the next chosen
             # position. Center (0) then Right (1), whose top-left key is at the screen's right
@@ -597,10 +604,12 @@ def main():
         run("I-fork-dual-layouts", fork, True, True, layouts=[229, 187, 230], cycle=["Center", "Right"]),
         # The number row above the keys, with autocorrect and layout switching under it
         run("J-fork-number-row", fork, True, True, numrow=True),
-        # The dual position, where the suggestion row reaches across the whole screen
-        run("K-fork-dual-position-row", fork, True, True, position=3),
+        # The dual position, where the suggestion row reaches across the whole screen and the
+        # number row splits, 1 to 5 on the left and 6 to 0 on the right
+        run("K-fork-dual-position-row", fork, True, True, numrow=True, position=3),
         run("D-upstream-default-settings", upstream, False, None),
-        run("E-fork-default-settings", fork, False, True),
+        # Default settings, with the number row on as it is by default
+        run("E-fork-default-settings", fork, False, True, numrow=None),
     ]
     # Any app that stopped answering during the test, with what its main thread was doing
     save("anr-reports.txt", sh("dumpsys dropbox --print data_app_anr") + sh("dumpsys dropbox --print system_app_anr"))

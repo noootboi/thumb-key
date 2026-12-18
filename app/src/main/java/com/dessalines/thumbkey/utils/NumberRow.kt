@@ -5,7 +5,7 @@ import android.content.Context
 /**
  * A row of the digits 1 to 0 above the keys, like Gboard's number row. Switched on in Look and
  * feel, and kept apart from the app's settings database, so settings backups from Thumbkey still
- * import unchanged. Off by default, which looks just as Thumbkey does.
+ * import unchanged. On by default.
  */
 object NumberRow {
     private const val PREFS = "fork_settings"
@@ -22,7 +22,7 @@ object NumberRow {
     fun enabled(context: Context): Boolean =
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY, false)
+            .getBoolean(KEY, true)
 
     fun setEnabled(
         context: Context,

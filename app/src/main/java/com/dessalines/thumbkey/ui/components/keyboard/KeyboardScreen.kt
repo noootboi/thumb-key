@@ -361,6 +361,9 @@ fun KeyboardScreen(
     val renderKeyboardContent = @Composable { effectiveKeyWidth: Float, effectiveKeyHeight: Float, isFloating: Boolean ->
         val effectiveLegendWidth = effectiveKeyWidth.toInt()
         val effectiveLegendHeight = effectiveKeyHeight.toInt()
+        // The emoji, clipboard and sketch screens grow by the number row's height, so the
+        // keyboard keeps its height when switching to them
+        val numberRowExtra = if (numberRowOn) Dp(effectiveKeyHeight * NumberRow.HEIGHT) else 0.dp
         val cornerRadius = (keyRadius / 100.0f) * ((effectiveKeyWidth + effectiveKeyHeight) / 4.0f)
         val safeInsetsAndPushupModifier =
             if (isFloating) {
@@ -380,7 +383,7 @@ fun KeyboardScreen(
                 } else {
                     listOf(EMOJI_BACK_KEY_ITEM, NUMERIC_KEY_ITEM, BACKSPACE_KEY_ITEM, RETURN_KEY_ITEM)
                 }
-            val keyboardHeight = Dp((effectiveKeyHeight * controllerKeys.size) - (keyPadding * 2))
+            val keyboardHeight = Dp((effectiveKeyHeight * controllerKeys.size) - (keyPadding * 2)) + numberRowExtra
 
             // Null while no text field is bound, which a recomposition can hit
             val ic: InputConnection? = ctx.currentInputConnection
@@ -433,7 +436,8 @@ fun KeyboardScreen(
                                     },
                                 ),
                     ) {
-                        val emojiPickerHeight = Dp((effectiveKeyHeight * (emojiModeLayout.arr.size - 1)) - (keyPadding * 2))
+                        val emojiPickerHeight =
+                            Dp((effectiveKeyHeight * (emojiModeLayout.arr.size - 1)) - (keyPadding * 2)) + numberRowExtra
                         // The picker, or its search results, under the search field
                         val emojiListHeight = emojiPickerHeight - SEARCH_ENTRY_FIELD_HEIGHT
                         Box(
@@ -880,7 +884,7 @@ fun KeyboardScreen(
 
             // Calculate keyboard height based on number of rows
             val rowCount = keyboardDefinition.modes.main.arr.size
-            val keyboardHeight = Dp(effectiveKeyHeight * rowCount)
+            val keyboardHeight = Dp(effectiveKeyHeight * rowCount) + numberRowExtra
 
             // Perform auto-cleanup when entering clipboard view, and clear all if disabled
             LaunchedEffect(Unit) {
@@ -1004,6 +1008,7 @@ fun KeyboardScreen(
                         Modifier
                             .then(safeInsetsAndPushupModifier)
                             .fillMaxWidth()
+                            .padding(top = numberRowExtra)
                             .then(
                                 if (backdropEnabled) {
                                     Modifier.padding(top = backdropPadding)
@@ -1199,15 +1204,23 @@ fun KeyboardScreen(
                                 .captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled),
                     ) {
                         if (!barOutside) drawBar(Modifier.width(barWidth))
-                        // The number row above the keys, switched on in Look and feel; its ten
-                        // keys share the keyboard's width and are shorter than the others
+                        // The number row above the keys, switched on in Look and feel; its
+                        // keys share the keyboard's width and are shorter than the others. In the
+                        // dual position, 1 to 5 go on the left half and 6 to 0 on the right
                         val columns = keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }
-                        val rows = if (numberRowOn) listOf(NumberRow.KEYS) + keyboard.arr else keyboard.arr
+                        val numberKeys =
+                            when {
+                                !numberRowOn -> emptyList()
+                                position != KeyboardPosition.Dual || isFloating -> NumberRow.KEYS
+                                secondHalf -> NumberRow.KEYS.subList(NumberRow.KEYS.size / 2, NumberRow.KEYS.size)
+                                else -> NumberRow.KEYS.subList(0, NumberRow.KEYS.size / 2)
+                            }
+                        val rows = if (numberRowOn) listOf(numberKeys) + keyboard.arr else keyboard.arr
                         val rowOffset = if (numberRowOn) 1 else 0
                         rows.forEachIndexed { index, row ->
                             val i = index - rowOffset
                             val numbers = i < 0
-                            val rowKeyWidth = if (numbers) effectiveKeyWidth * columns / NumberRow.KEYS.size else effectiveKeyWidth
+                            val rowKeyWidth = if (numbers) effectiveKeyWidth * columns / numberKeys.size else effectiveKeyWidth
                             val rowKeyHeight = if (numbers) effectiveKeyHeight * NumberRow.HEIGHT else effectiveKeyHeight
                             Row {
                                 row.forEachIndexed { j, key ->
