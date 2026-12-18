@@ -322,15 +322,23 @@ def password_manager_case(name, d0):
 BAR = {"height": 32, "width": 100}
 
 
-def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None, layouts=None, cycle=None):
+# The number row's height, as a share of a key's height (NumberRow.HEIGHT in the app)
+NUMBER_ROW_HEIGHT = 0.6
+
+
+def run(
+    name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None, layouts=None, cycle=None, numrow=False, position=0
+):
     print(f"== {name}", flush=True)
     result = {"scenario": name}
     # The usual three layouts, or others in their place for this scenario
-    CUSTOM.update({"keyboard_layouts": "21, 187, 74", "keyboard_layout": 187})
+    CUSTOM.update({"keyboard_layouts": "21, 187, 74", "keyboard_layout": 187, "position": position})
+    if position:
+        result["position_set"] = position
     if layouts:
         CUSTOM.update({"keyboard_layouts": ", ".join(str(x) for x in layouts), "keyboard_layout": layouts[0]})
         result["layouts_set"] = list(layouts)
-    BAR.update({"height": 32, "width": 100})
+    BAR.update({"height": 32, "width": 35})
     if bar:
         BAR.update(bar)
         result["bar_settings"] = dict(BAR)
@@ -343,8 +351,8 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None,
             "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
             f'    <boolean name="enabled" value="{"true" if suggestions else "false"}" />\n'
             + (f'    <int name="bar_height" value="{bar["height"]}" />\n' if bar and "height" in bar else "")
-            + (f'    <int name="bar_width" value="{bar["width"]}" />\n' if bar and "width" in bar else "")
-            + (f'    <int name="bar_count" value="{bar["count"]}" />\n' if bar and "count" in bar else "")
+            + (f'    <int name="bar_width_normal" value="{bar["width"]}" />\n' if bar and "width" in bar else "")
+            + (f'    <int name="bar_count_normal" value="{bar["count"]}" />\n' if bar and "count" in bar else "")
             + (f'    <int name="bar_font" value="{bar["font"]}" />\n' if bar and "font" in bar else "")
             + "</map>\n"
         )
@@ -355,16 +363,20 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None,
         sh("chmod 644 /data/local/tmp/predictions.xml")
         sh(f"run-as {PKG} mkdir -p shared_prefs")
         sh(f"run-as {PKG} cp /data/local/tmp/predictions.xml shared_prefs/predictions.xml")
-    if cycle:
-        # The positions that the move key may cycle through
-        items = "".join(f"<string>{p}</string>" for p in cycle)
+    if cycle or numrow:
+        # The positions that the move key may cycle through, and the number row
+        fork_prefs = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+        if cycle:
+            items = "".join(f"<string>{p}</string>" for p in cycle)
+            fork_prefs += f'    <set name="cycle_positions">{items}</set>\n'
+            result["cycle_positions"] = list(cycle)
+        if numrow:
+            fork_prefs += '    <boolean name="number_row" value="true" />\n'
+            result["number_row"] = True
+        fork_prefs += "</map>\n"
         local = os.path.join(OUT, "_fork_prefs.xml")
         with open(local, "w") as f:
-            f.write(
-                "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
-                f'    <set name="cycle_positions">{items}</set>\n</map>\n'
-            )
-        result["cycle_positions"] = list(cycle)
+            f.write(fork_prefs)
         adb("push", local, "/data/local/tmp/fork_settings.xml", check=True)
         sh("chmod 644 /data/local/tmp/fork_settings.xml")
         sh(f"run-as {PKG} mkdir -p shared_prefs")
@@ -434,10 +446,12 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None,
         # then a typo and the longer forms the bar offers after it
         d0 = density()
         w0, _ = screen_size()
-        bar = BAR['height'] * d0
         key_h = CUSTOM["key_height_v18"] * d0
+        # The number row, when it's on, sits between the suggestion row and the keys
+        numrow_h = NUMBER_ROW_HEIGHT * key_h if numrow else 0
+        bar = BAR['height'] * d0 + numrow_h
         space = (w0 // 2, int(frame[1] + bar + 3.5 * key_h))
-        middle = (w0 // 2, int(frame[1] + bar / 2))
+        middle = (w0 // 2, int(frame[1] + BAR['height'] * d0 / 2))
         checks = {}
         sh("input keyevent KEYCODE_MOVE_END")
         for _ in range(6):
@@ -458,6 +472,17 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None,
         time.sleep(2)
         checks["after_tapping_middle_ending"] = field_text()
         shot(f"{name}-2d-ending-picked")
+        if numrow:
+            # Taps 5 then 0 on the number row: ten keys across the five-column keyboard
+            key_w0 = CUSTOM["key_width_v18"] * d0
+            left = w0 / 2 - 2.5 * key_w0
+            y_num = int(frame[1] + BAR['height'] * d0 + numrow_h / 2)
+            for k in (4, 9):
+                sh(f"input tap {int(left + (k + 0.5) * key_w0 / 2)} {y_num}")
+                time.sleep(1)
+            time.sleep(1)
+            checks["after_number_row"] = field_text()
+            shot(f"{name}-2e-number-row")
         result["autocorrect"] = checks
 
     # Swipe left on the key with the emoji face (first column, top row), which switches layout,
@@ -468,7 +493,7 @@ def run(name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None,
     result["screen"] = [w, h]
     if frame and custom:
         top = frame[1]
-        bar = BAR["height"] * d if suggestions else 0
+        bar = (BAR["height"] * d if suggestions else 0) + (NUMBER_ROW_HEIGHT * CUSTOM["key_height_v18"] * d if numrow else 0)
         key_w = CUSTOM["key_width_v18"] * d
         key_h = CUSTOM["key_height_v18"] * d
         x = w / 2 - 2 * key_w
@@ -570,6 +595,10 @@ def main():
         run("H-fork-taller-keyboard-width-row", fork, True, True, bar={"height": 56, "width": 0, "count": 7, "font": 22}),
         # The fork's dual versions of the symbols and compose layouts, with words symbols dual
         run("I-fork-dual-layouts", fork, True, True, layouts=[229, 187, 230], cycle=["Center", "Right"]),
+        # The number row above the keys, with autocorrect and layout switching under it
+        run("J-fork-number-row", fork, True, True, numrow=True),
+        # The dual position, where the suggestion row reaches across the whole screen
+        run("K-fork-dual-position-row", fork, True, True, position=3),
         run("D-upstream-default-settings", upstream, False, None),
         run("E-fork-default-settings", fork, False, True),
     ]

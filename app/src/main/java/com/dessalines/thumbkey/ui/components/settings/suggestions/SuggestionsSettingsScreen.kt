@@ -87,8 +87,14 @@ fun SuggestionsSettingsScreen(navController: NavController) {
     var barHeightSlider by remember { mutableFloatStateOf(prefs.barHeight.toFloat()) }
     var barWidth by remember { mutableFloatStateOf(prefs.barWidth.toFloat()) }
     var barWidthSlider by remember { mutableFloatStateOf(prefs.barWidth.toFloat()) }
+    var barWidthDual by remember { mutableFloatStateOf(prefs.barWidthDual.toFloat()) }
+    var barWidthDualSlider by remember { mutableFloatStateOf(prefs.barWidthDual.toFloat()) }
     var barCount by remember { mutableFloatStateOf(prefs.barCount.toFloat()) }
     var barCountSlider by remember { mutableFloatStateOf(prefs.barCount.toFloat()) }
+    var barCountDual by remember { mutableFloatStateOf(prefs.barCountDual.toFloat()) }
+    var barCountDualSlider by remember { mutableFloatStateOf(prefs.barCountDual.toFloat()) }
+    val whereNormal = stringResource(R.string.suggestions_where_normal)
+    val whereDual = stringResource(R.string.suggestions_where_dual)
     // The font slider's lowest stop, just under the smallest size, stands for automatic
     val autoStop = (PredictionSettings.MIN_FONT - 1).toFloat()
     val fontStop = prefs.barFont.let { if (it == PredictionSettings.AUTO_FONT) autoStop else it.toFloat() }
@@ -262,15 +268,7 @@ fun SuggestionsSettingsScreen(navController: NavController) {
                         valueRange = 0f..100f,
                         valueSteps = 19,
                         enabled = enabled,
-                        title = {
-                            Text(
-                                when (barWidthSlider.roundToInt()) {
-                                    0 -> stringResource(R.string.suggestions_bar_width_keyboard)
-                                    100 -> stringResource(R.string.suggestions_bar_width_screen)
-                                    else -> stringResource(R.string.suggestions_bar_width, barWidthSlider.roundToInt())
-                                },
-                            )
-                        },
+                        title = { Text(barWidthTitle(whereNormal, barWidthSlider.roundToInt())) },
                         summary = { Text(stringResource(R.string.suggestions_bar_width_description)) },
                         icon = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
                     )
@@ -285,7 +283,37 @@ fun SuggestionsSettingsScreen(navController: NavController) {
                         valueRange = PredictionSettings.MIN_BAR_COUNT.toFloat()..PredictionSettings.MAX_BAR_COUNT.toFloat(),
                         valueSteps = PredictionSettings.MAX_BAR_COUNT - PredictionSettings.MIN_BAR_COUNT - 1,
                         enabled = enabled,
-                        title = { Text(stringResource(R.string.suggestions_bar_count, barCountSlider.roundToInt())) },
+                        title = { Text(stringResource(R.string.suggestions_bar_count, whereNormal, barCountSlider.roundToInt())) },
+                        summary = { Text(stringResource(R.string.suggestions_bar_count_description)) },
+                        icon = { Icon(Icons.Outlined.ViewColumn, contentDescription = null) },
+                    )
+                    SliderPreference(
+                        value = barWidthDual,
+                        sliderValue = barWidthDualSlider,
+                        onValueChange = {
+                            barWidthDual = it
+                            prefs.barWidthDual = it.roundToInt()
+                        },
+                        onSliderValueChange = { barWidthDualSlider = it },
+                        valueRange = 0f..100f,
+                        valueSteps = 19,
+                        enabled = enabled,
+                        title = { Text(barWidthTitle(whereDual, barWidthDualSlider.roundToInt())) },
+                        summary = { Text(stringResource(R.string.suggestions_bar_width_description)) },
+                        icon = { Icon(Icons.Outlined.SwapHoriz, contentDescription = null) },
+                    )
+                    SliderPreference(
+                        value = barCountDual,
+                        sliderValue = barCountDualSlider,
+                        onValueChange = {
+                            barCountDual = it
+                            prefs.barCountDual = it.roundToInt()
+                        },
+                        onSliderValueChange = { barCountDualSlider = it },
+                        valueRange = PredictionSettings.MIN_BAR_COUNT.toFloat()..PredictionSettings.MAX_BAR_COUNT.toFloat(),
+                        valueSteps = PredictionSettings.MAX_BAR_COUNT - PredictionSettings.MIN_BAR_COUNT - 1,
+                        enabled = enabled,
+                        title = { Text(stringResource(R.string.suggestions_bar_count, whereDual, barCountDualSlider.roundToInt())) },
                         summary = { Text(stringResource(R.string.suggestions_bar_count_description)) },
                         icon = { Icon(Icons.Outlined.ViewColumn, contentDescription = null) },
                     )
@@ -470,3 +498,15 @@ private fun readLimited(input: java.io.InputStream): String? {
     }
     return out.toByteArray().decodeToString()
 }
+
+// The width slider's title, for one set of keyboard positions
+@Composable
+private fun barWidthTitle(
+    where: String,
+    percent: Int,
+): String =
+    when (percent) {
+        0 -> stringResource(R.string.suggestions_bar_width_keyboard, where)
+        100 -> stringResource(R.string.suggestions_bar_width_screen, where)
+        else -> stringResource(R.string.suggestions_bar_width, where, percent)
+    }

@@ -33,12 +33,21 @@ class PredictionController(
     // The suggestion row's size, from its own sliders in the suggestion settings
     var barHeightDp by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_HEIGHT)
         private set
+    // Its width, centred, left or right, and in the dual position
     var barWidthPercent by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_WIDTH)
         private set
-
-    // How many suggestions the row shows, and their text size (AUTO_FONT follows the height)
-    var barCount by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_COUNT)
+    var barWidthPercentDual by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_WIDTH_DUAL)
         private set
+
+    // How many suggestions the row shows, centred, left or right, and in the dual position,
+    // and their text size (AUTO_FONT follows the height)
+    var barCountNormal by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_COUNT)
+        private set
+    var barCountDual by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_COUNT_DUAL)
+        private set
+
+    // Enough suggestions for either position
+    private val barCount get() = maxOf(barCountNormal, barCountDual)
     var barFontSp by mutableIntStateOf(PredictionSettings.AUTO_FONT)
         private set
 
@@ -89,7 +98,9 @@ class PredictionController(
         barVisible = active
         barHeightDp = settings.barHeight
         barWidthPercent = settings.barWidth
-        barCount = settings.barCount
+        barWidthPercentDual = settings.barWidthDual
+        barCountNormal = settings.barCount
+        barCountDual = settings.barCountDual
         barFontSp = settings.barFont
         // Which app and kind of box only reach the log when it's switched on over USB debugging
         // (adb shell setprop log.tag.ThumbkeyPredictions DEBUG), as the emulator test does

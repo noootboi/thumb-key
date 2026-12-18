@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.Padding
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.VerticalAlignTop
 import androidx.compose.material.icons.outlined.Vibration
@@ -90,6 +91,7 @@ import com.dessalines.thumbkey.ui.components.settings.about.SettingsDivider
 import com.dessalines.thumbkey.utils.FloatingHandlePosition
 import com.dessalines.thumbkey.utils.KeyAnimationType
 import com.dessalines.thumbkey.utils.KeyboardPosition
+import com.dessalines.thumbkey.utils.NumberRow
 import com.dessalines.thumbkey.utils.PositionCycle
 import com.dessalines.thumbkey.utils.SimpleTopAppBar
 import com.dessalines.thumbkey.utils.TAG
@@ -115,6 +117,7 @@ fun LookAndFeelScreen(
     val resources = LocalResources.current
     val ctx = LocalContext.current
     var cyclePositions by remember { mutableStateOf(PositionCycle.allowed(ctx)) }
+    var numberRow by remember { mutableStateOf(NumberRow.enabled(ctx)) }
     val settings by appSettingsViewModel.appSettings.observeAsState()
     var themeState = ThemeMode.entries[settings?.theme ?: DEFAULT_THEME]
     var themeColorState = ThemeColor.entries[settings?.themeColor ?: DEFAULT_THEME_COLOR]
@@ -343,6 +346,17 @@ fun LookAndFeelScreen(
                                 contentDescription = null,
                             )
                         },
+                    )
+
+                    SwitchPreference(
+                        value = numberRow,
+                        onValueChange = {
+                            numberRow = it
+                            NumberRow.setEnabled(ctx, it)
+                        },
+                        title = { Text(stringResource(R.string.number_row)) },
+                        summary = { Text(stringResource(R.string.number_row_description)) },
+                        icon = { Icon(Icons.Outlined.Pin, contentDescription = null) },
                     )
 
                     if (isFloating) {

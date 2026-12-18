@@ -103,6 +103,7 @@ import com.dessalines.thumbkey.utils.KeyAnimationType
 import com.dessalines.thumbkey.utils.KeyboardLayout
 import com.dessalines.thumbkey.utils.KeyboardMode
 import com.dessalines.thumbkey.utils.KeyboardPosition
+import com.dessalines.thumbkey.utils.NumberRow
 import com.dessalines.thumbkey.utils.SlideType
 import com.dessalines.thumbkey.utils.TAG
 import com.dessalines.thumbkey.utils.getAutoKeyWidth
@@ -277,6 +278,7 @@ fun KeyboardScreen(
     val floatingMode = position == KeyboardPosition.Floating
 
     val positionPadding = settings?.positionPadding ?: DEFAULT_POSITION_PADDING
+    val numberRowOn = NumberRow.enabled(ctx)
 
     val pushupSizeDp = (settings?.pushupSize ?: DEFAULT_PUSHUP_SIZE).dp
     val ignoreBottomPadding = (settings?.ignoreBottomPadding ?: DEFAULT_IGNORE_BOTTOM_PADDING).toBool()
@@ -1142,7 +1144,14 @@ fun KeyboardScreen(
                     val autofillViews = ctx.predictions.autofillViews
                     val barWidth = (effectiveKeyWidth * keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }).dp
                     val barHeight = ctx.predictions.barHeightDp.dp
-                    val barStretch = if (isFloating) 0f else ctx.predictions.barWidthPercent / 100f
+                    // Its own width and word count in the dual position
+                    val dualPosition = position == KeyboardPosition.Dual
+                    val barStretch =
+                        when {
+                            isFloating -> 0f
+                            dualPosition -> ctx.predictions.barWidthPercentDual / 100f
+                            else -> ctx.predictions.barWidthPercent / 100f
+                        }
                     val showAutofill = autofillViews.isNotEmpty() && search.target == null
                     val showSuggestions = !showAutofill && ctx.predictions.barVisible && search.target == null
                     // A stretched row sits above the keys, outside their padding; it's drawn once
@@ -1155,7 +1164,7 @@ fun KeyboardScreen(
                                 suggestions = ctx.predictions.suggestions,
                                 modifier = barModifier,
                                 height = barHeight,
-                                count = ctx.predictions.barCount,
+                                count = if (dualPosition) ctx.predictions.barCountDual else ctx.predictions.barCountNormal,
                                 fontSp = ctx.predictions.barFontSp,
                                 onPick = { suggestion ->
                                     ctx.predictions.pick(suggestion)
@@ -1190,7 +1199,16 @@ fun KeyboardScreen(
                                 .captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled),
                     ) {
                         if (!barOutside) drawBar(Modifier.width(barWidth))
-                        keyboard.arr.forEachIndexed { i, row ->
+                        // The number row above the keys, switched on in Look and feel; its ten
+                        // keys share the keyboard's width and are shorter than the others
+                        val columns = keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }
+                        val rows = if (numberRowOn) listOf(NumberRow.KEYS) + keyboard.arr else keyboard.arr
+                        val rowOffset = if (numberRowOn) 1 else 0
+                        rows.forEachIndexed { index, row ->
+                            val i = index - rowOffset
+                            val numbers = i < 0
+                            val rowKeyWidth = if (numbers) effectiveKeyWidth * columns / NumberRow.KEYS.size else effectiveKeyWidth
+                            val rowKeyHeight = if (numbers) effectiveKeyHeight * NumberRow.HEIGHT else effectiveKeyHeight
                             Row {
                                 row.forEachIndexed { j, key ->
                                     Column {
@@ -1212,10 +1230,10 @@ fun KeyboardScreen(
                                             key = key,
                                             ghostKey = ghostKey,
                                             lastAction = lastAction,
-                                            legendHeight = effectiveLegendHeight,
-                                            legendWidth = effectiveLegendWidth,
-                                            keyHeight = effectiveKeyHeight,
-                                            keyWidth = effectiveKeyWidth,
+                                            legendHeight = rowKeyHeight.toInt(),
+                                            legendWidth = rowKeyWidth.toInt(),
+                                            keyHeight = rowKeyHeight,
+                                            keyWidth = rowKeyWidth,
                                             keyPadding = keyPadding,
                                             keyBorderWidth = keyBorderWidthFloat,
                                             keyRadius = cornerRadius,

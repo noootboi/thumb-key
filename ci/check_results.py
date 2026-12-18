@@ -16,7 +16,7 @@ def expect(name, what, got, want):
 
 
 by_name = {r["scenario"][0]: r for r in results}
-for letter in "ABCDEFGHI":
+for letter in "ABCDEFGHIJK":
     if letter not in by_name:
         problems.append(f"scenario {letter} missing")
 
@@ -44,17 +44,21 @@ for r in results:
         flags = " ".join(r.get("upgrade", {}).get("flags") or ["?"])
         if "DEBUGGABLE" in flags or flags == "?":
             problems.append(f"{name}: phone build flags {flags!r}")
-    if name[0] in "CH":
+    if name[0] in "CHJ":
         ac = r.get("autocorrect") or {}
         expect(name, "split word", ac.get("after_helloiworld_space"), "hello world ")
         expect(name, "typo", ac.get("after_quikc_space"), "hello world quick ")
         expect(name, "longer form", ac.get("after_tapping_middle_ending"), "hello world quickly ")
-    if name[0] in "ABCHI":
+    if name[0] in "ABCHIJ":
         layouts = [x[0] if isinstance(x, list) else x for x in r.get("layouts_after_switch") or []]
         want = [187, 229, 230] if name[0] == "I" else [21, 74, 187]
         if sorted(layouts) != want:
             problems.append(f"{name}: layouts after switching were {layouts!r}")
 
+    if name[0] == "J":
+        expect(name, "number row", (r.get("autocorrect") or {}).get("after_number_row"), "hello world quickly 50")
+    if name[0] == "K":
+        expect(name, "keyboard shown", r.get("thumbkey_shown"), True)
     if name[0] == "I":
         # Only Center and Right are chosen, so from Right it goes back to Center, not on to Dual
         expect(name, "positions after moving", r.get("positions_after_move"), [1, 0])
