@@ -50,17 +50,24 @@ private const val FORK_NOTES_FIRST_TIME = 3
 
 private val FORK_NUMBER = Regex("""fork\.(\d+)""")
 
+private fun forkNumber(text: String): Int? = FORK_NUMBER.find(text)?.let { it.groupValues[1].toIntOrNull() }
+
 /**
- * What changed in the fork since the version last opened, from assets/FORK_RELEASES.md. Its newest
- * section is headed "Next" and stands for the build being run.
+ * What changed in the fork since the version last opened, from assets/FORK_RELEASES.md, with a
+ * section per fork version headed by its version name. A section headed "Next" stands for the
+ * build being run, until it gets its number once released.
  */
 fun forkNotes(
     ctx: Context,
     lastViewedVersionCode: Int,
 ): String {
     val all =
-        runCatching { ctx.assets.open("FORK_RELEASES.md").bufferedReader().use { it.readText() } }
-            .getOrNull() ?: return ""
+        runCatching {
+            ctx.assets
+                .open("FORK_RELEASES.md")
+                .bufferedReader()
+                .use { it.readText() }
+        }.getOrNull() ?: return ""
     val versionName = runCatching { ctx.getPackageInfo().versionName }.getOrNull() ?: ""
     return forkNotes(all, versionName, lastViewedVersionCode)
 }
@@ -70,7 +77,7 @@ fun forkNotes(
     versionName: String,
     lastViewedVersionCode: Int,
 ): String {
-    val current = FORK_NUMBER.find(versionName)?.groupValues?.get(1)?.toIntOrNull()
+    val current = forkNumber(versionName)
     val lastViewed = (lastViewedVersionCode - FORK_VERSION_BASE).takeIf { lastViewedVersionCode > FORK_VERSION_BASE }
     val sections =
         all
@@ -80,22 +87,25 @@ fun forkNotes(
             .map { section ->
                 val heading = section.lineSequence().first().trim()
                 val body = section.substringAfter("\n", "").trim()
-                val number = if (heading == "Next") current else FORK_NUMBER.find(heading)?.groupValues?.get(1)?.toIntOrNull()
-                val label = if (heading == "Next") versionName.ifEmpty { "This version" } else heading
+                val next = heading == "Next"
+                val number = if (next) current else forkNumber(heading)
+                val label = if (next) versionName.ifEmpty { "This version" } else heading
                 Triple(number, label, body)
             }.filter { (number, _, _) -> current == null || number == null || number <= current }
-            .distinctBy { it.second }
-    val unseen =
-        if (lastViewed == null) {
-            sections.take(FORK_NOTES_FIRST_TIME)
-        } else {
-            sections.filter { (number, _, _) -> number != null && number > lastViewed }
-        }
-    if (unseen.isEmpty()) return ""
-    val title = "### Thumb-Key (Fork) updated to ${versionName.ifEmpty { "a new version" }}\n\n"
-    val intro = "What changed since the version you last opened:\n\n"
+            .distinctBy { (number, label, _) -> number ?: label }
+    val version = versionName.ifEmpty { "a new version" }
+    if (lastViewed == null) {
+        // A fresh install, or settings restored from another app: the latest few changes
+        val recent = sections.take(FORK_NOTES_FIRST_TIME)
+        if (recent.isEmpty()) return ""
+        val list = recent.joinToString("\n\n") { (_, label, body) -> "#### $label\n\n$body" }
+        return "### Thumb-Key (Fork) $version\n\nRecent changes:\n\n$list\n\n---\n\n"
+    }
+    val unseen = sections.filter { (number, _, _) -> number != null && number > lastViewed }
+    val title = "### Thumb-Key (Fork) updated to $version\n\n"
+    if (unseen.isEmpty()) return title + "Small fixes, with nothing new to try.\n\n---\n\n"
     val list = unseen.joinToString("\n\n") { (_, label, body) -> "#### $label\n\n$body" }
-    return title + intro + list + "\n\n---\n\n"
+    return title + "What changed since the version you last opened:\n\n" + list + "\n\n---\n\n"
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -131,7 +141,8 @@ fun ShowChangelog(appSettingsViewModel: AppSettingsViewModel) {
                                 .fillMaxSize()
                                 .verticalScroll(scrollState),
                     ) {
-                        val markdownText = forkMarkdown + DONATION_MARKDOWN + markdown
+                        val upstream = if (forkMarkdown.isEmpty()) "" else "#### About the original Thumb-Key\n\n"
+                        val markdownText = forkMarkdown + upstream + DONATION_MARKDOWN + markdown
                         MarkdownText(
                             markdown = markdownText,
                             linkColor = MaterialTheme.colorScheme.primary,

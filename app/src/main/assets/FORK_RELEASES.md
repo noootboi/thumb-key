@@ -1,5 +1,9 @@
 ## Next
 
+- The update pop-up lists recent changes on a fresh install, and says when an update only has small fixes.
+
+## 6.1.0-fork.38
+
 - A pop-up like this one now shows the first time you open the app after an update, with the version and what changed.
 
 ## 6.1.0-fork.37
@@ -18,7 +22,7 @@
 
 ## 6.1.0-fork.34
 
-- Dual versions of the symbols and compose layouts.
+- Dual versions of the symbols layout and the accent (compose) layout.
 - Choose which positions the move key cycles through, in Look and feel.
 
 ## 6.1.0-fork.33

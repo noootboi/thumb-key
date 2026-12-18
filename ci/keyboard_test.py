@@ -73,6 +73,10 @@ def touchable_top():
 
 
 CHANGELOG = {}
+# The first change listed under the newest version in the fork's notes: the pop-up on a fresh
+# install always shows it
+_notes = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "src", "main", "assets", "FORK_RELEASES.md")).read()
+NEWEST_NOTE = re.search(r"(?m)^## .*\n\n- (.{1,30})", _notes).group(1)
 
 
 def find_edit_text():
@@ -91,8 +95,8 @@ def find_edit_text():
         d = re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
         if d:
             CHANGELOG["seen"] = True
-            CHANGELOG["fork_title"] = bool(re.search(r"Thumb-Key \(Fork\) updated to 6\.1\.0-fork\.\d+", xml))
-            CHANGELOG["fork_notes"] = "A pop-up like this one" in xml
+            CHANGELOG["fork_title"] = bool(re.search(r"Thumb-Key \(Fork\) 6\.1\.0-fork\.\d+", xml))
+            CHANGELOG["fork_notes"] = NEWEST_NOTE in xml
             shot(f"{CHANGELOG['name']}-0-changelog")
             x1, y1, x2, y2 = map(int, d.groups())
             sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
