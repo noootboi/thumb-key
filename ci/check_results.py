@@ -55,6 +55,10 @@ for r in results:
         if sorted(layouts) != want:
             problems.append(f"{name}: layouts after switching were {layouts!r}")
 
+    if name[0] in "BCHIJKE":
+        # The pop-up on first open leads with the fork's version and its newest changes
+        cl = r.get("changelog") or {}
+        expect(name, "update pop-up with the fork's notes", (cl.get("fork_title"), cl.get("fork_notes")), (True, True))
     if name[0] == "J":
         expect(name, "number row", (r.get("autocorrect") or {}).get("after_number_row"), "hello world quickly 50")
     if name[0] == "K":

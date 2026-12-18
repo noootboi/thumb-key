@@ -72,6 +72,9 @@ def touchable_top():
     return text
 
 
+CHANGELOG = {}
+
+
 def find_edit_text():
     for _ in range(10):
         sh("uiautomator dump /sdcard/ui.xml")
@@ -83,9 +86,14 @@ def find_edit_text():
             sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
             time.sleep(2)
             continue
-        # Close the "What's changed" dialog that shows on first launch
+        # Close the "What's changed" dialog that shows on first launch, noting whether it led
+        # with the fork's own notes: the version and what changed
         d = re.search(r'text="Done"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
         if d:
+            CHANGELOG["seen"] = True
+            CHANGELOG["fork_title"] = bool(re.search(r"Thumb-Key \(Fork\) updated to 6\.1\.0-fork\.\d+", xml))
+            CHANGELOG["fork_notes"] = "A pop-up like this one" in xml
+            shot(f"{CHANGELOG['name']}-0-changelog")
             x1, y1, x2, y2 = map(int, d.groups())
             sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
             time.sleep(1)
@@ -411,7 +419,10 @@ def run(
     time.sleep(4)
     shot(f"{name}-0-app")
     result["layout_at_start"] = read_layout()
+    CHANGELOG.clear()
+    CHANGELOG["name"] = name
     pos = find_edit_text()
+    result["changelog"] = {k: v for k, v in CHANGELOG.items() if k != "name"}
     result["edit_text"] = pos
     if pos is None:
         shot(f"{name}-0-no-field")

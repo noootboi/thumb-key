@@ -1,5 +1,6 @@
 package com.dessalines.thumbkey.ui.components.common
 
+import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.dessalines.thumbkey.R
 import com.dessalines.thumbkey.db.AppSettingsViewModel
+import com.dessalines.thumbkey.utils.getPackageInfo
 import com.dessalines.thumbkey.utils.getVersionCode
 import dev.jeziellago.compose.markdowntext.MarkdownText
 
@@ -39,6 +41,62 @@ val DONATION_MARKDOWN =
     ---
     
     """.trimIndent()
+
+// Version codes of fork builds are this plus the build number (see app/build.gradle.kts)
+private const val FORK_VERSION_BASE = 194_000
+
+// The most fork versions listed when the last one seen isn't known, as after a fresh install
+private const val FORK_NOTES_FIRST_TIME = 3
+
+private val FORK_NUMBER = Regex("""fork\.(\d+)""")
+
+/**
+ * What changed in the fork since the version last opened, from assets/FORK_RELEASES.md. Its newest
+ * section is headed "Next" and stands for the build being run.
+ */
+fun forkNotes(
+    ctx: Context,
+    lastViewedVersionCode: Int,
+): String {
+    val all =
+        runCatching { ctx.assets.open("FORK_RELEASES.md").bufferedReader().use { it.readText() } }
+            .getOrNull() ?: return ""
+    val versionName = runCatching { ctx.getPackageInfo().versionName }.getOrNull() ?: ""
+    return forkNotes(all, versionName, lastViewedVersionCode)
+}
+
+fun forkNotes(
+    all: String,
+    versionName: String,
+    lastViewedVersionCode: Int,
+): String {
+    val current = FORK_NUMBER.find(versionName)?.groupValues?.get(1)?.toIntOrNull()
+    val lastViewed = (lastViewedVersionCode - FORK_VERSION_BASE).takeIf { lastViewedVersionCode > FORK_VERSION_BASE }
+    val sections =
+        all
+            .split(Regex("(?m)^## "))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { section ->
+                val heading = section.lineSequence().first().trim()
+                val body = section.substringAfter("\n", "").trim()
+                val number = if (heading == "Next") current else FORK_NUMBER.find(heading)?.groupValues?.get(1)?.toIntOrNull()
+                val label = if (heading == "Next") versionName.ifEmpty { "This version" } else heading
+                Triple(number, label, body)
+            }.filter { (number, _, _) -> current == null || number == null || number <= current }
+            .distinctBy { it.second }
+    val unseen =
+        if (lastViewed == null) {
+            sections.take(FORK_NOTES_FIRST_TIME)
+        } else {
+            sections.filter { (number, _, _) -> number != null && number > lastViewed }
+        }
+    if (unseen.isEmpty()) return ""
+    val title = "### Thumb-Key (Fork) updated to ${versionName.ifEmpty { "a new version" }}\n\n"
+    val intro = "What changed since the version you last opened:\n\n"
+    val list = unseen.joinToString("\n\n") { (_, label, body) -> "#### $label\n\n$body" }
+    return title + intro + list + "\n\n---\n\n"
+}
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -60,6 +118,7 @@ fun ShowChangelog(appSettingsViewModel: AppSettingsViewModel) {
         if (whatsChangedDialogOpen) {
             val scrollState = rememberScrollState()
             val markdown by appSettingsViewModel.changelog.collectAsState()
+            val forkMarkdown = remember { forkNotes(ctx, lastViewed) }
             LaunchedEffect(appSettingsViewModel) {
                 appSettingsViewModel.updateChangelog(ctx)
             }
@@ -72,7 +131,7 @@ fun ShowChangelog(appSettingsViewModel: AppSettingsViewModel) {
                                 .fillMaxSize()
                                 .verticalScroll(scrollState),
                     ) {
-                        val markdownText = DONATION_MARKDOWN + markdown
+                        val markdownText = forkMarkdown + DONATION_MARKDOWN + markdown
                         MarkdownText(
                             markdown = markdownText,
                             linkColor = MaterialTheme.colorScheme.primary,

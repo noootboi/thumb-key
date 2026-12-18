@@ -1,0 +1,35 @@
+## Next
+
+- A pop-up like this one now shows the first time you open the app after an update, with the version and what changed.
+
+## 6.1.0-fork.37
+
+- In the dual position, the number row now runs once across the whole screen, so every digit shows.
+
+## 6.1.0-fork.36
+
+- The number row is on by default.
+- The emoji, clipboard and drawing screens keep the same height when the number row is on.
+
+## 6.1.0-fork.35
+
+- The suggestion row's width and word count now depend on where the keyboard sits: 35% and 3 words when centred, left or right, and full width with 5 words in the dual position. Each has its own sliders in Suggestions.
+- New number row (1 to 0) above the keys, with a switch in Look and feel.
+
+## 6.1.0-fork.34
+
+- Dual versions of the symbols and compose layouts.
+- Choose which positions the move key cycles through, in Look and feel.
+
+## 6.1.0-fork.33
+
+- The best suggestion always sits in the exact middle of the suggestion row.
+- The row shows as many words as fit at the chosen text size, without cutting words short.
+
+## 6.1.0-fork.30
+
+- Settings for how many words the suggestion row shows and for its text size.
+
+## 6.1.0-fork.29
+
+- First numbered release, so Obtainium can find and install updates.
