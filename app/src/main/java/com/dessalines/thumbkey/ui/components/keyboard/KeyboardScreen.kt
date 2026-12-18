@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,6 +101,7 @@ import com.dessalines.thumbkey.utils.ColorVariant
 import com.dessalines.thumbkey.utils.FloatingHandlePosition
 import com.dessalines.thumbkey.utils.KeyAction
 import com.dessalines.thumbkey.utils.KeyAnimationType
+import com.dessalines.thumbkey.utils.KeyItemC
 import com.dessalines.thumbkey.utils.KeyboardLayout
 import com.dessalines.thumbkey.utils.KeyboardMode
 import com.dessalines.thumbkey.utils.KeyboardPosition
@@ -1187,6 +1189,190 @@ fun KeyboardScreen(
                             )
                         }
                     }
+                    // One key, at row i and column j of the layout (i is -1 on the number row)
+                    val keyCell = @Composable { key: KeyItemC, i: Int, j: Int, cellWidth: Float, cellHeight: Float ->
+                        val ghostKey =
+                            if (ghostKeysEnabled) {
+                                when (mode) {
+                                    KeyboardMode.MAIN, KeyboardMode.SHIFTED, KeyboardMode.CTRLED, KeyboardMode.ALTED -> {
+                                        keyboardDefinition.modes.numeric
+                                    }
+
+                                    else -> {
+                                        null
+                                    }
+                                }?.arr?.getOrNull(i)?.getOrNull(j)
+                            } else {
+                                null
+                            }
+                        KeyboardKey(
+                            key = key,
+                            ghostKey = ghostKey,
+                            lastAction = lastAction,
+                            legendHeight = cellHeight.toInt(),
+                            legendWidth = cellWidth.toInt(),
+                            keyHeight = cellHeight,
+                            keyWidth = cellWidth,
+                            keyPadding = keyPadding,
+                            keyBorderWidth = keyBorderWidthFloat,
+                            keyRadius = cornerRadius,
+                            autoCapitalize = autoCapitalize,
+                            keyboardSettings = keyboardDefinition.settings,
+                            spacebarMultiTaps = spacebarMultiTaps,
+                            vibrateOnTap = vibrateOnTap,
+                            vibrateOnSlide = vibrateOnSlide,
+                            soundOnTap = soundOnTap,
+                            hideLetters = hideLetters,
+                            hideSymbols = hideSymbols,
+                            capsLock = capsLock,
+                            animationSpeed =
+                                settings?.animationSpeed
+                                    ?: DEFAULT_ANIMATION_SPEED,
+                            animationHelperSpeed =
+                                settings?.animationHelperSpeed
+                                    ?: DEFAULT_ANIMATION_HELPER_SPEED,
+                            keyAnimationType = keyAnimationType,
+                            minSwipeLength =
+                                settings?.minSwipeLength
+                                    ?: DEFAULT_MIN_SWIPE_LENGTH,
+                            slideSensitivity =
+                                settings?.slideSensitivity
+                                    ?: DEFAULT_SLIDE_SENSITIVITY,
+                            slideEnabled = slideEnabled,
+                            slideCursorMovementMode = slideCursorMovementMode,
+                            slideSpacebarDeadzoneEnabled = slideSpacebarDeadzoneEnabled,
+                            slideBackspaceDeadzoneEnabled = slideBackspaceDeadzoneEnabled,
+                            onToggleShiftMode = { enable ->
+                                mode =
+                                    if (enable) {
+                                        KeyboardMode.SHIFTED
+                                    } else {
+                                        capsLock = false
+                                        KeyboardMode.MAIN
+                                    }
+                            },
+                            onToggleCtrlMode = { enable ->
+                                mode =
+                                    if (enable) {
+                                        KeyboardMode.CTRLED
+                                    } else {
+                                        KeyboardMode.MAIN
+                                    }
+                            },
+                            onToggleAltMode = { enable ->
+                                mode =
+                                    if (enable) {
+                                        KeyboardMode.ALTED
+                                    } else {
+                                        KeyboardMode.MAIN
+                                    }
+                            },
+                            onToggleNumericMode = { enable ->
+                                mode =
+                                    if (enable) {
+                                        KeyboardMode.NUMERIC
+                                    } else {
+                                        capsLock = false
+                                        KeyboardMode.MAIN
+                                    }
+                            },
+                            onToggleEmojiMode = { enable ->
+                                mode =
+                                    if (enable) {
+                                        KeyboardMode.EMOJI
+                                    } else {
+                                        KeyboardMode.MAIN
+                                    }
+                            },
+                            onToggleClipboardMode = { enable ->
+                                mode =
+                                    if (enable) {
+                                        KeyboardMode.CLIPBOARD
+                                    } else {
+                                        KeyboardMode.MAIN
+                                    }
+                            },
+                            onToggleSketchMode = { enable ->
+                                // Not while typing sketch mode's own search
+                                if (search.target != KeyboardSearchTarget.SKETCH) {
+                                    mode =
+                                        if (enable) {
+                                            KeyboardMode.SKETCH
+                                        } else {
+                                            KeyboardMode.MAIN
+                                        }
+                                }
+                            },
+                            onToggleCapsLock = {
+                                capsLock = !capsLock
+
+                                // Change to shifted mode in case it isn't already shifted
+                                if (capsLock) {
+                                    mode = KeyboardMode.SHIFTED
+                                }
+                            },
+                            onToggleHideLetters = onToggleHideLetters,
+                            onKeyEvent = { action ->
+                                when (mode) {
+                                    KeyboardMode.CTRLED, KeyboardMode.ALTED -> {
+                                        if (action is KeyAction.SendEvent) {
+                                            mode = KeyboardMode.MAIN
+                                        }
+                                    }
+
+                                    KeyboardMode.NUMERIC -> {
+                                        if (
+                                            switchToLettersAfterSpace &&
+                                            action is KeyAction.CommitText &&
+                                            action.text == " "
+                                        ) {
+                                            capsLock = false
+                                            mode = KeyboardMode.MAIN
+                                        }
+                                    }
+
+                                    else -> {}
+                                }
+                            },
+                            onAutoCapitalize = { enable ->
+                                if (mode !== KeyboardMode.NUMERIC) {
+                                    if (enable) {
+                                        mode = KeyboardMode.SHIFTED
+                                    } else if (!capsLock) {
+                                        mode = KeyboardMode.MAIN
+                                    }
+                                }
+                            },
+                            onSwitchLanguage = {
+                                onSwitchLanguage()
+                                mode = KeyboardMode.MAIN
+                            },
+                            onChangePosition = onChangePosition,
+                            oppositeCaseKey =
+                                when (mode) {
+                                    KeyboardMode.MAIN -> keyboardDefinition.modes.shifted
+                                    KeyboardMode.SHIFTED -> keyboardDefinition.modes.main
+                                    else -> null
+                                }?.arr?.getOrNull(i)?.getOrNull(j),
+                            numericKey =
+                                when (mode) {
+                                    KeyboardMode.MAIN, KeyboardMode.SHIFTED, KeyboardMode.CTRLED, KeyboardMode.ALTED -> {
+                                        keyboardDefinition.modes.numeric.arr
+                                            .getOrNull(i)
+                                            ?.getOrNull(j)
+                                    }
+
+                                    else -> {
+                                        null
+                                    }
+                                },
+                            dragReturnEnabled = dragReturnEnabled,
+                            circularDragEnabled = circularDragEnabled,
+                            clockwiseDragAction = clockwiseDragAction,
+                            counterclockwiseDragAction = counterclockwiseDragAction,
+                            slideHoldEnabled = slideHoldEnabled,
+                        )
+                    }
                     val barAbove = barOutside && (showAutofill || showSuggestions)
                     if (barAbove && !secondHalf) {
                         // Drawn once, over the whole width; the other half of a split keyboard
@@ -1197,215 +1383,49 @@ fun KeyboardScreen(
                                 .stretchedWidth(barWidth, barStretch),
                         )
                     }
+                    // In the dual position, where the two halves can overlap in the middle, the
+                    // number row goes once across the whole screen, like the suggestion row
+                    val numberRowAcross = numberRowOn && dualPosition && !isFloating
+                    val numberRowHeight = effectiveKeyHeight * NumberRow.HEIGHT
+                    if (numberRowAcross && !secondHalf) {
+                        BoxWithConstraints(
+                            modifier =
+                                Modifier
+                                    .align(Alignment.TopStart)
+                                    .fillMaxWidth()
+                                    .padding(top = if (barAbove) barHeight else 0.dp),
+                        ) {
+                            val cellWidth = maxWidth.value / NumberRow.KEYS.size
+                            Row {
+                                NumberRow.KEYS.forEach { key ->
+                                    Column { keyCell(key, -1, 0, cellWidth, numberRowHeight) }
+                                }
+                            }
+                        }
+                    }
                     Column(
                         modifier =
                             modifierPositionPadding
                                 .then(if (barAbove) Modifier.padding(top = barHeight) else Modifier)
+                                .then(if (numberRowAcross) Modifier.padding(top = numberRowHeight.dp) else Modifier)
                                 .captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled),
                     ) {
                         if (!barOutside) drawBar(Modifier.width(barWidth))
-                        // The number row above the keys, switched on in Look and feel; its
-                        // keys share the keyboard's width and are shorter than the others. In the
-                        // dual position, 1 to 5 go on the left half and 6 to 0 on the right
+                        // The number row above the keys, switched on in Look and feel; its ten
+                        // keys share the keyboard's width and are shorter than the others
+                        val numbersHere = numberRowOn && !numberRowAcross
                         val columns = keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }
-                        val numberKeys =
-                            when {
-                                !numberRowOn -> emptyList()
-                                position != KeyboardPosition.Dual || isFloating -> NumberRow.KEYS
-                                secondHalf -> NumberRow.KEYS.subList(NumberRow.KEYS.size / 2, NumberRow.KEYS.size)
-                                else -> NumberRow.KEYS.subList(0, NumberRow.KEYS.size / 2)
-                            }
-                        val rows = if (numberRowOn) listOf(numberKeys) + keyboard.arr else keyboard.arr
-                        val rowOffset = if (numberRowOn) 1 else 0
+                        val rows = if (numbersHere) listOf(NumberRow.KEYS) + keyboard.arr else keyboard.arr
+                        val rowOffset = if (numbersHere) 1 else 0
                         rows.forEachIndexed { index, row ->
                             val i = index - rowOffset
                             val numbers = i < 0
-                            val rowKeyWidth = if (numbers) effectiveKeyWidth * columns / numberKeys.size else effectiveKeyWidth
-                            val rowKeyHeight = if (numbers) effectiveKeyHeight * NumberRow.HEIGHT else effectiveKeyHeight
+                            val rowKeyWidth = if (numbers) effectiveKeyWidth * columns / NumberRow.KEYS.size else effectiveKeyWidth
+                            val rowKeyHeight = if (numbers) numberRowHeight else effectiveKeyHeight
                             Row {
                                 row.forEachIndexed { j, key ->
                                     Column {
-                                        val ghostKey =
-                                            if (ghostKeysEnabled) {
-                                                when (mode) {
-                                                    KeyboardMode.MAIN, KeyboardMode.SHIFTED, KeyboardMode.CTRLED, KeyboardMode.ALTED -> {
-                                                        keyboardDefinition.modes.numeric
-                                                    }
-
-                                                    else -> {
-                                                        null
-                                                    }
-                                                }?.arr?.getOrNull(i)?.getOrNull(j)
-                                            } else {
-                                                null
-                                            }
-                                        KeyboardKey(
-                                            key = key,
-                                            ghostKey = ghostKey,
-                                            lastAction = lastAction,
-                                            legendHeight = rowKeyHeight.toInt(),
-                                            legendWidth = rowKeyWidth.toInt(),
-                                            keyHeight = rowKeyHeight,
-                                            keyWidth = rowKeyWidth,
-                                            keyPadding = keyPadding,
-                                            keyBorderWidth = keyBorderWidthFloat,
-                                            keyRadius = cornerRadius,
-                                            autoCapitalize = autoCapitalize,
-                                            keyboardSettings = keyboardDefinition.settings,
-                                            spacebarMultiTaps = spacebarMultiTaps,
-                                            vibrateOnTap = vibrateOnTap,
-                                            vibrateOnSlide = vibrateOnSlide,
-                                            soundOnTap = soundOnTap,
-                                            hideLetters = hideLetters,
-                                            hideSymbols = hideSymbols,
-                                            capsLock = capsLock,
-                                            animationSpeed =
-                                                settings?.animationSpeed
-                                                    ?: DEFAULT_ANIMATION_SPEED,
-                                            animationHelperSpeed =
-                                                settings?.animationHelperSpeed
-                                                    ?: DEFAULT_ANIMATION_HELPER_SPEED,
-                                            keyAnimationType = keyAnimationType,
-                                            minSwipeLength =
-                                                settings?.minSwipeLength
-                                                    ?: DEFAULT_MIN_SWIPE_LENGTH,
-                                            slideSensitivity =
-                                                settings?.slideSensitivity
-                                                    ?: DEFAULT_SLIDE_SENSITIVITY,
-                                            slideEnabled = slideEnabled,
-                                            slideCursorMovementMode = slideCursorMovementMode,
-                                            slideSpacebarDeadzoneEnabled = slideSpacebarDeadzoneEnabled,
-                                            slideBackspaceDeadzoneEnabled = slideBackspaceDeadzoneEnabled,
-                                            onToggleShiftMode = { enable ->
-                                                mode =
-                                                    if (enable) {
-                                                        KeyboardMode.SHIFTED
-                                                    } else {
-                                                        capsLock = false
-                                                        KeyboardMode.MAIN
-                                                    }
-                                            },
-                                            onToggleCtrlMode = { enable ->
-                                                mode =
-                                                    if (enable) {
-                                                        KeyboardMode.CTRLED
-                                                    } else {
-                                                        KeyboardMode.MAIN
-                                                    }
-                                            },
-                                            onToggleAltMode = { enable ->
-                                                mode =
-                                                    if (enable) {
-                                                        KeyboardMode.ALTED
-                                                    } else {
-                                                        KeyboardMode.MAIN
-                                                    }
-                                            },
-                                            onToggleNumericMode = { enable ->
-                                                mode =
-                                                    if (enable) {
-                                                        KeyboardMode.NUMERIC
-                                                    } else {
-                                                        capsLock = false
-                                                        KeyboardMode.MAIN
-                                                    }
-                                            },
-                                            onToggleEmojiMode = { enable ->
-                                                mode =
-                                                    if (enable) {
-                                                        KeyboardMode.EMOJI
-                                                    } else {
-                                                        KeyboardMode.MAIN
-                                                    }
-                                            },
-                                            onToggleClipboardMode = { enable ->
-                                                mode =
-                                                    if (enable) {
-                                                        KeyboardMode.CLIPBOARD
-                                                    } else {
-                                                        KeyboardMode.MAIN
-                                                    }
-                                            },
-                                            onToggleSketchMode = { enable ->
-                                                // Not while typing sketch mode's own search
-                                                if (search.target != KeyboardSearchTarget.SKETCH) {
-                                                    mode =
-                                                        if (enable) {
-                                                            KeyboardMode.SKETCH
-                                                        } else {
-                                                            KeyboardMode.MAIN
-                                                        }
-                                                }
-                                            },
-                                            onToggleCapsLock = {
-                                                capsLock = !capsLock
-
-                                                // Change to shifted mode in case it isn't already shifted
-                                                if (capsLock) {
-                                                    mode = KeyboardMode.SHIFTED
-                                                }
-                                            },
-                                            onToggleHideLetters = onToggleHideLetters,
-                                            onKeyEvent = { action ->
-                                                when (mode) {
-                                                    KeyboardMode.CTRLED, KeyboardMode.ALTED -> {
-                                                        if (action is KeyAction.SendEvent) {
-                                                            mode = KeyboardMode.MAIN
-                                                        }
-                                                    }
-
-                                                    KeyboardMode.NUMERIC -> {
-                                                        if (
-                                                            switchToLettersAfterSpace &&
-                                                            action is KeyAction.CommitText &&
-                                                            action.text == " "
-                                                        ) {
-                                                            capsLock = false
-                                                            mode = KeyboardMode.MAIN
-                                                        }
-                                                    }
-
-                                                    else -> {}
-                                                }
-                                            },
-                                            onAutoCapitalize = { enable ->
-                                                if (mode !== KeyboardMode.NUMERIC) {
-                                                    if (enable) {
-                                                        mode = KeyboardMode.SHIFTED
-                                                    } else if (!capsLock) {
-                                                        mode = KeyboardMode.MAIN
-                                                    }
-                                                }
-                                            },
-                                            onSwitchLanguage = {
-                                                onSwitchLanguage()
-                                                mode = KeyboardMode.MAIN
-                                            },
-                                            onChangePosition = onChangePosition,
-                                            oppositeCaseKey =
-                                                when (mode) {
-                                                    KeyboardMode.MAIN -> keyboardDefinition.modes.shifted
-                                                    KeyboardMode.SHIFTED -> keyboardDefinition.modes.main
-                                                    else -> null
-                                                }?.arr?.getOrNull(i)?.getOrNull(j),
-                                            numericKey =
-                                                when (mode) {
-                                                    KeyboardMode.MAIN, KeyboardMode.SHIFTED, KeyboardMode.CTRLED, KeyboardMode.ALTED -> {
-                                                        keyboardDefinition.modes.numeric.arr
-                                                            .getOrNull(i)
-                                                            ?.getOrNull(j)
-                                                    }
-
-                                                    else -> {
-                                                        null
-                                                    }
-                                                },
-                                            dragReturnEnabled = dragReturnEnabled,
-                                            circularDragEnabled = circularDragEnabled,
-                                            clockwiseDragAction = clockwiseDragAction,
-                                            counterclockwiseDragAction = counterclockwiseDragAction,
-                                            slideHoldEnabled = slideHoldEnabled,
-                                        )
+                                        keyCell(key, i, j, rowKeyWidth, rowKeyHeight)
                                     }
                                 }
                             }

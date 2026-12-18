@@ -59,6 +59,10 @@ for r in results:
         expect(name, "number row", (r.get("autocorrect") or {}).get("after_number_row"), "hello world quickly 50")
     if name[0] == "K":
         expect(name, "keyboard shown", r.get("thumbkey_shown"), True)
+        # One number row across the screen in the dual position, with every digit reachable
+        typed = (r.get("autocorrect") or {}).get("after_number_row") or ""
+        if not typed.endswith("50"):
+            problems.append(f"{name}: number row typed {typed!r}, expected it to end in '50'")
     if name[0] == "I":
         # Only Center and Right are chosen, so from Right it goes back to Center, not on to Dual
         expect(name, "positions after moving", r.get("positions_after_move"), [1, 0])

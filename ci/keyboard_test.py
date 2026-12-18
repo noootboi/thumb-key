@@ -473,12 +473,13 @@ def run(
         checks["after_tapping_middle_ending"] = field_text()
         shot(f"{name}-2d-ending-picked")
         if numrow:
-            # Taps 5 then 0 on the number row: ten keys across the five-column keyboard
+            # Taps 5 then 0 on the number row: ten keys across the five-column keyboard, or
+            # across the whole screen in the dual position
             key_w0 = CUSTOM["key_width_v18"] * d0
-            left = w0 / 2 - 2.5 * key_w0
+            left, cell = (0, w0 / 10) if position == 3 else (w0 / 2 - 2.5 * key_w0, key_w0 / 2)
             y_num = int(frame[1] + BAR['height'] * d0 + numrow_h / 2)
             for k in (4, 9):
-                sh(f"input tap {int(left + (k + 0.5) * key_w0 / 2)} {y_num}")
+                sh(f"input tap {int(left + (k + 0.5) * cell)} {y_num}")
                 time.sleep(1)
             time.sleep(1)
             checks["after_number_row"] = field_text()
