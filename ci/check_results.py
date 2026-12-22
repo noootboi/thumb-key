@@ -22,6 +22,8 @@ for letter in "ABCDEFGHIJKLMNZ":
 
 for r in results:
     name = r["scenario"]
+    if r.get("error"):
+        problems.append(f"{name}: {r['error']}")
     expect(name, "crashes", r.get("crashes"), [])
     expect(name, "not-responding boxes", r.get("not_responding_boxes"), [])
     if "thumbkey_shown" in r:

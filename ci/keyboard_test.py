@@ -176,9 +176,21 @@ CUSTOM = {
 
 
 def apply_custom_settings(values=None):
-    # Starts the app once so it makes its settings database, then edits it
-    sh(f"am start -W -n {PKG}/com.dessalines.thumbkey.MainActivity")
-    time.sleep(4)
+    # Starts the app once so it makes its settings database, then edits it. A slow emulator can
+    # take a while to start it, so it waits for the database, and starts the app again if needed
+    for attempt in range(3):
+        sh(f"am start -W -n {PKG}/com.dessalines.thumbkey.MainActivity")
+        for _ in range(30):
+            if "thumbkey" in sh(f"run-as {PKG} ls databases").split():
+                break
+            time.sleep(2)
+        else:
+            sh(f"am force-stop {PKG}")
+            continue
+        break
+    else:
+        raise RuntimeError("the app didn't make its settings database")
+    time.sleep(2)
     sh(f"am force-stop {PKG}")
     tmp = os.path.join(OUT, "_db")
     os.makedirs(tmp, exist_ok=True)
@@ -380,7 +392,11 @@ def run(
     adb("uninstall", PKG)
     adb("install", "-r", "-t", apk, check=True)
     if custom:
-        apply_custom_settings()
+        try:
+            apply_custom_settings()
+        except Exception as e:
+            result["error"] = f"settings: {e}"
+            return result
     if suggestions is not None:
         prefs = (
             "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
@@ -871,22 +887,36 @@ def backup_round_trip(name, apk):
     return result
 
 
-def tablet(run_args, run_kwargs):
-    """A scenario on a screen the size of a Galaxy Tab S10+ held sideways, then the phone again."""
-    sh("wm size 2800x1752")
-    sh("wm density 340")
+def tablet(scenarios):
+    """
+    Scenarios on a screen the size of a Galaxy Tab S10+ held sideways (2800x1752 at 340 dpi, so
+    1317 by 824 dp), then the phone again. Drawn at half the pixels and half the density, the
+    same size in dp, so the emulator's software graphics keep up.
+    """
+    sh("wm size 1400x876")
+    sh("wm density 170")
     time.sleep(5)
+    out = []
     try:
-        return run(*run_args, **run_kwargs)
+        for run_args, run_kwargs in scenarios:
+            try:
+                out.append(run(*run_args, **run_kwargs))
+            except Exception as e:
+                out.append({"scenario": run_args[0], "error": str(e)})
     finally:
         sh("wm size reset")
         sh("wm density reset")
         time.sleep(5)
+    return out
 
 
 def anr_windows():
     """Names of any "isn't responding" boxes showing now."""
     return re.findall(r"Application Not Responding: (\S+)\}", sh("dumpsys window windows"))
+
+
+# Every scenario's result so far, saved even if the test stops partway, so what ran can be seen
+RESULTS = []
 
 
 def main():
@@ -901,7 +931,7 @@ def main():
     previous = sys.argv[7] if len(sys.argv) > 7 and os.path.exists(sys.argv[7]) else None
     # The same phone build with the Kotlin word engine, to compare the Rust one against
     kotlin = sys.argv[8] if len(sys.argv) > 8 and os.path.exists(sys.argv[8]) else None
-    results = []
+    results = RESULTS
     if fieldtest:
         adb("install", "-r", "-t", fieldtest, check=True)
         results.append(run("F-fork-other-apps-text-boxes", fork, True, True, fields=True))
@@ -929,12 +959,19 @@ def main():
         run("E-fork-default-settings", fork, False, True, numrow=None),
         # On a tablet-sized screen: the dual position, with its suggestion row and number row
         # across the screen
-        tablet(("L-tablet-dual", fork, True, True), {"numrow": True, "position": 3}),
-        # The triple position (keyboards at both sides and in the middle), moved in from the
-        # screen's edges by the side offset. Typed on the middle keyboard
-        tablet(("M-tablet-triple-side-offset", fork, True, True), {"numrow": True, "position": 5, "side": 60}),
-        backup_round_trip("N-backup-round-trip", fork),
+        # (the triple position after it: keyboards at both sides and in the middle, moved in
+        # from the screen's edges by the side offset, typed on the middle keyboard)
+        *tablet(
+            [
+                (("L-tablet-dual", fork, True, True), {"numrow": True, "position": 3}),
+                (("M-tablet-triple-side-offset", fork, True, True), {"numrow": True, "position": 5, "side": 60}),
+            ]
+        ),
     ]
+    try:
+        results.append(backup_round_trip("N-backup-round-trip", fork))
+    except Exception as e:
+        results.append({"scenario": "N-backup-round-trip", "error": str(e)})
     # Speed: the same typing with each build, the upstream one first
     bench = []
     if fieldtest:
@@ -958,4 +995,8 @@ def main():
     print(json.dumps(results, indent=2, default=str))
 
 
-main()
+try:
+    main()
+except BaseException:
+    save("results.json", json.dumps(RESULTS + [{"scenario": "test-stopped", "error": "the test stopped partway"}], indent=2, default=str))
+    raise
