@@ -238,12 +238,19 @@ class PredictionController(
                 else -> null
             }
         val replaced = shortcut?.second ?: ctx.typed.length
-        val original = if (shortcut != null) ctx.token.takeLast(replaced) else ctx.typed
         if (fix != null && ctx.curly && shortcut == null) fix = fix.replace('\'', '\u2019')
         var learned = false
+        val raw = ctx.token.takeLast(replaced)
         // The text must still end with what's replaced, in case it changed since it was read
-        if (fix != null && fix != original && !endsWith(ic, ctx.token.takeLast(replaced))) return
-        if (fix != null && fix != original) {
+        if (fix != null && fix != raw && !endsWith(ic, raw)) {
+            invalidateContext()
+            val again = currentContext(ic)
+            if (again == null || again.token.takeLast(replaced) != raw) {
+                if (ctx.usable) learn(e, ctx, ctx.typed)
+                return
+            }
+        }
+        if (fix != null && fix != raw) {
             ic.beginBatchEdit()
             ic.deleteSurroundingText(replaced, 0)
             ic.commitText(fix, 1)
@@ -264,7 +271,8 @@ class PredictionController(
                 }
             }
             val endings = if (shortcut == null && !split) e.endingsFor(ctx, fix, barCount) else emptyList()
-            lastCorrection = Correction(original, fix, text, e.previousKey(ctx), learned, endings)
+            // A backspace puts back exactly what was typed, curly apostrophe and all
+            lastCorrection = Correction(raw, fix, text, e.previousKey(ctx), learned, endings)
         } else if (ctx.usable) {
             learn(e, ctx, ctx.typed)
         }
@@ -289,10 +297,11 @@ class PredictionController(
         val e = PredictionStore.engine
         if (e != null && c.learned) e.personal.unlearn(c.previousKey, c.replacement)
         // Keep the word as typed from now on: for good where learning is on, for this field otherwise
-        if (e != null && learnHere && !c.original.contains(' ')) {
-            e.personal.keep(c.original)
+        val kept = c.original.replace('\u2019', '\'')
+        if (e != null && learnHere && !kept.contains(' ')) {
+            e.personal.keep(kept)
         } else {
-            keptThisSession.add(c.original.lowercase())
+            keptThisSession.add(kept.lowercase())
         }
         return true
     }
@@ -432,7 +441,12 @@ class PredictionController(
         tail: String,
     ): Boolean {
         if (tail.isEmpty()) return true
-        return ic.getTextBeforeCursor(tail.length, 0)?.toString() == tail
+        // Apps that don't answer for the text before the cursor give it through the whole text
+        val before =
+            (if (beforeUnsupported) null else ic.getTextBeforeCursor(tail.length, 0))
+                ?: textBeforeFromExtracted(ic)
+                ?: return false
+        return before.endsWith(tail)
     }
 
     // The text before the cursor, from the cache while the selection hasn't moved since

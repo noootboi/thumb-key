@@ -129,6 +129,18 @@ object PredictionStore {
         if (j.exists() && journalGeneration(j) == generation) {
             journalBytes = j.length()
             journalChanges = (journalBytes / 24).toInt()
+            // A line cut short by a power cut gets its own line, so the next one isn't joined to it
+            val last =
+                java.io.RandomAccessFile(j, "r").use { f ->
+                    if (f.length() >
+                        0
+                    ) {
+                        f.seek(f.length() - 1).let { f.read() }
+                    } else {
+                        '\n'.code
+                    }
+                }
+            if (last != '\n'.code) j.appendText("\n")
         } else {
             startJournal(folder)
         }
@@ -139,8 +151,15 @@ object PredictionStore {
     private fun readCopy(folder: File): PersonalDictionary {
         val personal = PersonalDictionary()
         val snapshot = AtomicFile(File(folder, SNAPSHOT))
-        if (snapshot.baseFile.exists()) {
-            val text = String(snapshot.readFully(), Charsets.UTF_8)
+        // Reading through AtomicFile also restores the copy a save stopped half way left behind
+        val bytes =
+            try {
+                snapshot.readFully()
+            } catch (_: java.io.FileNotFoundException) {
+                null
+            }
+        if (bytes != null) {
+            val text = String(bytes, Charsets.UTF_8)
             if (personal.load(text, merge = false) < 0) {
                 // Unreadable: kept aside, never overwritten
                 snapshot.baseFile.renameTo(File(folder, "$SNAPSHOT.corrupt"))
@@ -208,6 +227,9 @@ object PredictionStore {
             writeCopy(folder, whole.serialize(generation + 1))
         } catch (ex: Throwable) {
             Log.e(TAG, "Couldn't save the learned words", ex)
+            // Tries again after as many changes again, not on every word
+            journalChanges = 0
+            journalBytes = 0
         }
     }
 
@@ -226,7 +248,14 @@ object PredictionStore {
             file.failWrite(out)
             throw ex
         }
-        generation = PersonalDictionary.generationOf(text)
+        // AtomicFile only logs a failed rename, so the copy is read back before the old journal goes
+        val wanted = PersonalDictionary.generationOf(text)
+        val written = File(folder, SNAPSHOT).bufferedReader().use { it.readLine() } ?: ""
+        if (PersonalDictionary.generationOf(written) != wanted) {
+            Log.e(TAG, "The learned words copy wasn't replaced; keeping the journal")
+            return
+        }
+        generation = wanted
         // The old journal names the old generation, so even if this stops here it's never replayed
         startJournal(folder)
     }
