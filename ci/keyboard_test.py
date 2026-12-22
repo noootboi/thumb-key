@@ -548,6 +548,9 @@ def run(
             checks["learned_journal_has_quickly"] = "quickly" in sh(f"run-as {PKG} cat files/learned/learned_words.journal")
             checks["learned_journal_keeps_teh"] = "K\tteh" in sh(f"run-as {PKG} cat files/learned/learned_words.journal")
             checks["old_file_gone"] = "learned_words.txt" not in sh(f"run-as {PKG} ls files").split()
+            # Opens the keyboard again for the layout switching that follows
+            sh(f"input tap {pos[0]} {pos[1]}")
+            time.sleep(3)
         if numrow:
             # Taps 5 then 0 on the number row: ten keys across the five-column keyboard, or
             # across the whole screen in the dual position
@@ -671,8 +674,14 @@ def benchmark(name, apk):
     out = {"build": name}
     adb("uninstall", PKG)
     adb("install", "-r", "-t", apk, check=True)
-    sh(f"ime enable {IME}")
-    sh(f"ime set {IME}")
+    # A newly installed keyboard can take a moment to be listed
+    for _ in range(10):
+        sh(f"ime enable {IME}")
+        sh(f"ime set {IME}")
+        if IME in sh("settings get secure default_input_method"):
+            break
+        time.sleep(2)
+    out["keyboard_set"] = IME in sh("settings get secure default_input_method")
     sh(f"am force-stop {FIELD_PKG}")
     sh(f"am start -W -n {FIELD_PKG}/.MainActivity --ei inputType {0x1 | 0x40 | 0x4000 | 0x20000} --ei imeOptions 0")
     time.sleep(3)
@@ -680,14 +689,19 @@ def benchmark(name, apk):
     if pos is None:
         out["error"] = "no field"
         return out
-    for _ in range(3):
+    shown = False
+    for _ in range(5):
         sh(f"input tap {pos[0]} {pos[1]}")
         time.sleep(4)
         _, block = ime_frame()
         if f"package={PKG}" in block:
+            shown = True
             break
         sh("input keyevent KEYCODE_BACK")
         sh(f"ime set {IME}")
+        time.sleep(2)
+    out["keyboard_shown"] = shown
+    shot(f"benchmark-{name}-keyboard")
     pid = sh(f"pidof {PKG}").strip().split()
     if not pid:
         out["error"] = "keyboard not running"
