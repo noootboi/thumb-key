@@ -1,10 +1,11 @@
 ## Next
 
-- Rebuilt for speed: suggestions take about a fifth of the work per key press, nothing runs while the keyboard is hidden, and learned words save without slowing typing.
+- Rebuilt for speed: suggestions take about a fifth of the work per key press, the keys aren't redrawn when the suggestions change, nothing runs while the keyboard is hidden, and learned words save without slowing typing.
 - Fewer wrong corrections: real words like Sundays and Americans stay as typed, cant becomes can't, and i'm becomes I'm.
+- Learned words are saved safely even if the phone switches off mid-save.
 - A word you put back with backspace after an autocorrect stays as you typed it from then on.
 - Turning off Australian spelling now keeps US spellings like color.
-- Enter learns the last word, and a new line corrects it like a space.
+- Enter learns the last word, and in boxes with several lines a new line corrects it like a space.
 - Text shortcuts can include numbers and symbols, like a1.
 - Tapping a suggestion in the middle of a word replaces the whole word.
 - Suggestion row and number row settings show on the keyboard straight away.

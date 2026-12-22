@@ -1172,7 +1172,8 @@ fun KeyboardScreen(
                         } else if (showSuggestions) {
                             SuggestionBar(
                                 suggestions = ctx.predictions.suggestions,
-                                modifier = barModifier,
+                                // Redrawn on its own as the words change, leaving the keys be
+                                modifier = barModifier.graphicsLayer(),
                                 height = barHeight,
                                 count = if (dualPosition) ctx.predictions.barCountDual else ctx.predictions.barCountNormal,
                                 fontSp = ctx.predictions.barFontSp,
@@ -1413,7 +1414,10 @@ fun KeyboardScreen(
                             modifierPositionPadding
                                 .then(if (barAbove) Modifier.padding(top = barHeight) else Modifier)
                                 .then(if (numberRowAcross) Modifier.padding(top = numberRowHeight.dp) else Modifier)
-                                .captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled),
+                                .captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled)
+                                // Its own drawing layer, so a change in the suggestion row
+                                // above doesn't redraw every key
+                                .graphicsLayer(),
                     ) {
                         if (!barOutside) {
                             // The second half of the dual position only leaves room: one row
