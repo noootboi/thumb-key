@@ -49,6 +49,14 @@ class PredictionEngine(
     // Loaded only while AI mode is on
     var neural: NeuralPredictor? = null
 
+    override val hasModel: Boolean get() = neural != null
+
+    override fun parseModel(bytes: ByteArray): Any? = runCatching { NeuralPredictor.load(bytes.inputStream()) }.getOrNull()
+
+    override fun setModel(model: Any?) {
+        neural = model as? NeuralPredictor
+    }
+
     override var australian = true
 
     // What one text worked out to, kept until the text, the learned words or the settings change
@@ -152,8 +160,7 @@ class PredictionEngine(
         val correction = correctionFor(ctx)
 
         val ranked =
-            scores.values
-                .sortedByDescending { it.second }
+            ranked(scores)
                 .map { applyCase(typed, it.first) }
                 .distinct()
                 .toMutableList()
@@ -312,8 +319,7 @@ class PredictionEngine(
             val s = score(m, e.word, key, dict.indexOf(e.word))
             if ((scores[key]?.second ?: Float.NEGATIVE_INFINITY) < s) scores[key] = e.word to s
         }
-        return scores.values
-            .sortedByDescending { it.second }
+        return ranked(scores)
             .take(max)
             .map { Suggestion(applyCase(word, it.first), SuggestionKind.ENDING) }
     }
@@ -410,8 +416,7 @@ class PredictionEngine(
                 scores[key] = display to s
             }
         }
-        return scores.values
-            .sortedByDescending { it.second }
+        return ranked(scores)
             .take(max)
             .map { (w, _) ->
                 Suggestion(if (ctx.sentenceStart) w.replaceFirstChar { it.uppercaseChar() } else w, SuggestionKind.WORD)
@@ -496,6 +501,13 @@ class PredictionEngine(
                 setOf("accept", "except"),
                 setOf("affect", "effect"),
             )
+
+        // The words by score, highest first, then alphabetically, so equal scores always come
+        // out in the same order
+        private fun ranked(scores: Map<String, Pair<String, Float>>): List<Pair<String, Float>> =
+            scores.entries
+                .sortedWith(compareByDescending<Map.Entry<String, Pair<String, Float>>> { it.value.second }.thenBy { it.key })
+                .map { it.value }
 
         private fun isAllCaps(s: String) = s.length > 1 && s.all { !it.isLetter() || it.isUpperCase() }
 

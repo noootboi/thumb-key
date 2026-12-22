@@ -2,6 +2,27 @@
 
 Status: prepared, not started. Nothing here runs until the move is approved.
 
+## Status (December 2026)
+
+Done. The engine (word list, typo search, suggestions, corrections, longer forms, shortcuts, the AI
+model) and a copy of the personal dictionary run in Rust, in `rust/predict`. The Kotlin
+PersonalDictionary stays the one that saves: each change it makes is sent to the Rust copy as the
+same journal line it writes to disk, and an import reloads the Rust copy whole. Kotlin keeps the
+code that talks to the app (PredictionController) and the screens.
+
+- `RustEngine.kt` implements `PredictionCore` over JNI; `PredictionStore` picks it when the library
+  loads and falls back to the Kotlin `PredictionEngine` otherwise. `-PkotlinEngine=true` builds the
+  Kotlin engine in its place, which the emulator benchmark uses to compare the two.
+- `RustEngineTest` asks both engines the same ~2,700 questions in light and AI mode, Australian and
+  US spelling, and requires identical answers; `cargo test` runs `engine_cases.tsv`.
+- The workflow builds the library with cargo-ndk for arm64-v8a, armeabi-v7a and x86_64, with 16 KB
+  page alignment.
+- The keyboard counts how long it waits for the engine (`EngineTiming`, printed by
+  `dumpsys activity service`), so the benchmark measures the engine's time on the device as well as
+  the whole keyboard's CPU.
+
+The plan below is kept as it was written.
+
 ## What would move, and what wouldn't
 
 Thumb-Key is an Android keyboard written in Kotlin with Jetpack Compose. Android draws keyboards

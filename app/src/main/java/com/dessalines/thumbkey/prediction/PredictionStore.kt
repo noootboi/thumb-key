@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.AtomicFile
 import android.util.Log
+import com.dessalines.thumbkey.BuildConfig
 import com.dessalines.thumbkey.utils.TAG
 import java.io.File
 import java.io.Writer
@@ -28,7 +29,7 @@ object PredictionStore {
         }
     private val main = Handler(Looper.getMainLooper())
 
-    var engine: PredictionEngine? = null
+    var engine: PredictionCore? = null
         private set
 
     private var loading = false
@@ -77,9 +78,9 @@ object PredictionStore {
         worker.execute {
             try {
                 val assets = app.assets
-                val dict = assets.open("$ASSETS/words_en_au.txt").bufferedReader().use { WordDictionary.load(it) }
-                val apostrophes = PredictionEngine.readPairs(assets.open("$ASSETS/auto_replace.txt").bufferedReader().use { it.readText() })
-                val usToAu = PredictionEngine.readPairs(assets.open("$ASSETS/us_to_au.txt").bufferedReader().use { it.readText() })
+                val words = assets.open("$ASSETS/words_en_au.txt").use { it.readBytes() }
+                val apostrophes = assets.open("$ASSETS/auto_replace.txt").use { it.readBytes() }
+                val usToAu = assets.open("$ASSETS/us_to_au.txt").use { it.readBytes() }
                 val personal =
                     try {
                         readLearned(app.filesDir)
@@ -89,9 +90,22 @@ object PredictionStore {
                         savingAllowed = false
                         PersonalDictionary()
                     }
-                val e = PredictionEngine(dict, personal, apostrophes, usToAu)
+                // The Rust engine where the phone has its library, the Kotlin one otherwise
+                val rust = if (BuildConfig.RUST_ENGINE) RustEngine.create(words, apostrophes, usToAu, personal) else null
+                val e: PredictionCore =
+                    rust ?: PredictionEngine(
+                        WordDictionary.load(String(words, Charsets.UTF_8).reader().buffered()),
+                        personal,
+                        PredictionEngine.readPairs(String(apostrophes, Charsets.UTF_8)),
+                        PredictionEngine.readPairs(String(usToAu, Charsets.UTF_8)),
+                    )
+                EngineTiming.engine = if (rust != null) "Rust" else "Kotlin"
+                Log.i(TAG, "Prediction engine: ${EngineTiming.engine}")
                 main.post {
-                    personal.onChange = { line -> worker.execute { record(line) } }
+                    personal.onChange = { line ->
+                        rust?.applyChange(line)
+                        worker.execute { record(line) }
+                    }
                     engine = e
                     loading = false
                     configure(app, e, PredictionSettings(app))
@@ -263,19 +277,19 @@ object PredictionStore {
     /** Applies the settings: the spelling, and loads or drops the AI model. */
     fun configure(
         context: Context,
-        e: PredictionEngine,
+        e: PredictionCore,
         settings: PredictionSettings,
     ) {
         e.australian = settings.australian
         e.mode = settings.mode
         if (settings.mode == PredictionMode.AI) {
-            if (e.neural == null && !neuralLoading && !neuralFailed) {
+            if (!e.hasModel && !neuralLoading && !neuralFailed) {
                 neuralLoading = true
                 val app = context.applicationContext
                 worker.execute {
                     val model =
                         try {
-                            app.assets.open("$ASSETS/nextword.bin").use { NeuralPredictor.load(it) }
+                            e.parseModel(app.assets.open("$ASSETS/nextword.bin").use { it.readBytes() })
                         } catch (ex: Throwable) {
                             Log.e(TAG, "Couldn't load the AI model", ex)
                             null
@@ -283,13 +297,15 @@ object PredictionStore {
                     main.post {
                         neuralLoading = false
                         if (model == null) neuralFailed = true
-                        if (e.mode == PredictionMode.AI) e.neural = model
+                        e.setModel(model)
+                        // Light mode was chosen while it loaded
+                        if (e.mode != PredictionMode.AI) e.setModel(null)
                     }
                 }
             }
-        } else {
+        } else if (e.hasModel) {
             // Frees the model's memory in light mode
-            e.neural = null
+            e.setModel(null)
         }
     }
 
@@ -302,8 +318,10 @@ object PredictionStore {
      */
     fun saveAll() {
         val e = engine ?: return
-        if (!savingAllowed) return
         val text = e.personal.serialize()
+        // The Rust engine's copy of the learned words takes the change too
+        (e as? RustEngine)?.loadPersonal(text)
+        if (!savingAllowed) return
         worker.execute {
             val folder = dir ?: return@execute
             try {

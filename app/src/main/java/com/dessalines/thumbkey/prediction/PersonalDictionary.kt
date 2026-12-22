@@ -178,7 +178,7 @@ class PersonalDictionary {
     ): List<Pair<String, Int>> {
         val m = bigrams[previous.lowercase()] ?: return emptyList()
         return m.entries
-            .sortedByDescending { it.value }
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .take(max)
             .map { (k, v) -> (unigrams[k]?.word ?: k) to v }
     }

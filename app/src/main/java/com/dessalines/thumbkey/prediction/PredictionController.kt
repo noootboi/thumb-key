@@ -201,7 +201,7 @@ class PredictionController(
             return
         }
         val ctx = currentContext(ic) ?: return
-        val list = e.suggest(ctx, barCount)
+        val list = EngineTiming.bar { e.suggest(ctx, barCount) }
         suggestions = if (autocorrectHere && ctx.typed.lowercase() !in keptThisSession) list else list.map { it.copy(autoCorrect = false) }
     }
 
@@ -226,7 +226,7 @@ class PredictionController(
         val ctx = currentContext(ic) ?: return
         lastCorrection = null
         invalidateContext()
-        val shortcut = if (correct && !loginBox) e.shortcutAt(ctx) else null
+        val shortcut = if (correct && !loginBox) EngineTiming.space { e.shortcutAt(ctx) } else null
         if (shortcut == null && (ctx.typed.isEmpty() || !ctx.usable)) return
         // In the middle of a word, a space splits it: nothing is corrected or learned
         if (ctx.typed.isNotEmpty() && ic.getTextAfterCursor(1, 0)?.firstOrNull()?.isLetter() == true) return
@@ -234,7 +234,7 @@ class PredictionController(
         var fix =
             when {
                 shortcut != null -> shortcut.first
-                correct && autocorrectHere && ctx.typed.lowercase() !in keptThisSession -> e.correctionFor(ctx)
+                correct && autocorrectHere && ctx.typed.lowercase() !in keptThisSession -> EngineTiming.space { e.correctionFor(ctx) }
                 else -> null
             }
         val replaced = shortcut?.second ?: ctx.typed.length
@@ -270,7 +270,7 @@ class PredictionController(
                     learned = learn(e, ctx, fix)
                 }
             }
-            val endings = if (shortcut == null && !split) e.endingsFor(ctx, fix, barCount) else emptyList()
+            val endings = if (shortcut == null && !split) EngineTiming.space { e.endingsFor(ctx, fix, barCount) } else emptyList()
             // A backspace puts back exactly what was typed, curly apostrophe and all
             lastCorrection = Correction(raw, fix, text, e.previousKey(ctx), learned, endings)
         } else if (ctx.usable) {

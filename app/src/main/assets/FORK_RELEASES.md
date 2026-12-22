@@ -1,3 +1,7 @@
+## Next
+
+- The word engine that suggests and corrects words now runs in Rust, so each key press takes less work. It gives the same suggestions and corrections as before, and your learned words carry over unchanged.
+
 ## 6.1.0-fork.44
 
 - Rebuilt for speed: suggestions take about a fifth of the work per key press, the keys aren't redrawn when the suggestions change, nothing runs while the keyboard is hidden, and learned words save without slowing typing.

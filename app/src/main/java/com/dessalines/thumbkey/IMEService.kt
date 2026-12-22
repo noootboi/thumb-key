@@ -44,6 +44,7 @@ import com.dessalines.thumbkey.db.DEFAULT_POSITION
 import com.dessalines.thumbkey.db.DEFAULT_SHOW_ON_SCREEN_KEYBOARD
 import com.dessalines.thumbkey.db.DEFAULT_SWITCH_IME_MODE
 import com.dessalines.thumbkey.db.DEFAULT_USE_PRIVATE_CLIPBOARD
+import com.dessalines.thumbkey.prediction.EngineTiming
 import com.dessalines.thumbkey.prediction.InlineAutofill
 import com.dessalines.thumbkey.prediction.PredictionController
 import com.dessalines.thumbkey.ui.components.keyboard.KeyboardSearchState
@@ -373,6 +374,16 @@ class IMEService :
             decorView.requestApplyInsets()
             decorView.requestLayout()
         }
+    }
+
+    // For `dumpsys activity service`: how long the word engine took, with no typed text
+    override fun dump(
+        fd: java.io.FileDescriptor?,
+        fout: java.io.PrintWriter,
+        args: Array<out String>?,
+    ) {
+        super.dump(fd, fout, args)
+        EngineTiming.dump(fout)
     }
 
     override fun onDestroy() {

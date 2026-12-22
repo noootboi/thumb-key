@@ -35,6 +35,31 @@ jobs:
           path: ~/.android/debug.keystore
           key: thumbkey-fork-debug-keystore-v1
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-ndk
+            ~/.cargo/registry
+            rust/predict/target
+          key: thumbkey-rust-v1-${{ hashFiles('rust/predict/Cargo.lock') }}
+
+      # The word engine, in Rust: its own tests, then one library for each kind of phone
+      # processor (and the emulator's), plus one for this computer for the unit tests
+      - name: Build the Rust word engine
+        run: |
+          set -o pipefail
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          command -v cargo-ndk || cargo install cargo-ndk --locked --version 4.1.2
+          cd rust/predict
+          {
+            cargo test --release --no-default-features --locked
+            # 16 KB pages, which newer phones use
+            RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo ndk --platform 24 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../../app/src/main/jniLibs build --release --locked
+            cargo build --release --locked
+          } 2>&1 | tee ../../rust-log.txt
+          ls -la ../../app/src/main/jniLibs/*/
+
       - name: Build debug APK
         id: build
         env:
@@ -42,11 +67,21 @@ jobs:
           FORK_BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -o pipefail
-          # One build at a time: both read and write the same settings database schema file
-          { ./gradlew assembleDebug --stacktrace && ./gradlew assemblePersonal --stacktrace; } 2>&1 | tee build-log.txt
+          # One build at a time: both read and write the same settings database schema file.
+          # The phone build is made twice: first with the Kotlin word engine, kept aside to
+          # compare speed against, then with the Rust one, which is the one released.
+          {
+            ./gradlew assembleDebug --stacktrace &&
+            ./gradlew assemblePersonal -PkotlinEngine=true --stacktrace &&
+            mkdir -p kotlin-apk && cp app/build/outputs/apk/personal/*.apk kotlin-apk/thumbkey-kotlin-engine.apk &&
+            ./gradlew assemblePersonal --stacktrace
+          } 2>&1 | tee build-log.txt
 
       # The prediction engine's unit tests: a build that fails one goes no further
       - name: Unit tests
+        env:
+          # The Rust engine must load in the tests, so they compare it with the Kotlin one
+          THUMBKEY_REQUIRE_RUST: "1"
         run: |
           set -o pipefail
           ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee unit-test-log.txt
@@ -73,12 +108,18 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/personal/*.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-apk
+          path: kotlin-apk/*.apk
+
       - name: Post the build
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           files="build-log.txt"
+          [ -f rust-log.txt ] && files="$files rust-log.txt"
           [ -f lint-log.txt ] && files="$files lint-log.txt"
           [ -f permissions.txt ] && files="$files permissions.txt"
           [ -f unit-test-log.txt ] && files="$files unit-test-log.txt"
@@ -160,6 +201,11 @@ jobs:
           name: test-apks
           path: .
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: kotlin-apk
+          path: kotlin-apk
+
       # The last released build, to compare typing speed against
       - name: Download the last release
         env:
@@ -190,7 +236,7 @@ jobs:
           disable-spellchecker: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/debug/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk "$(ls fork-apk/personal/*.apk | head -n 1)" previous.apk
+          script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/debug/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk "$(ls fork-apk/personal/*.apk | head -n 1)" previous.apk kotlin-apk/thumbkey-kotlin-engine.apk
 
       # Only a build that passes every check is released for the phone to update to
       - name: Check the results

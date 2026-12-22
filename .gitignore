@@ -19,3 +19,7 @@ app/schemas
 build.sh
 deploy_to_device.sh
 __pycache__/
+
+# Built by the workflow from rust/predict
+app/src/main/jniLibs/
+rust/predict/target/

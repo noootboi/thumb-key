@@ -31,11 +31,22 @@ android {
         versionCode = if (forkBuild != null) 194_000 + forkBuild else 194
         versionName = if (forkBuild != null) "6.1.0-fork.$forkBuild" else "6.1.0"
 
+        // The prediction engine in Rust (rust/predict), built into src/main/jniLibs by the workflow.
+        // -PkotlinEngine=true builds the Kotlin engine in its place, to compare the two. Without the
+        // library, as in a build on a computer without Rust, the Kotlin engine is used anyway.
+        val rustEngine = project.findProperty("kotlinEngine")?.toString() != "true"
+        buildConfigField("boolean", "RUST_ENGINE", rustEngine.toString())
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
         ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+    }
+
+    // The Kotlin-engine build leaves the Rust library out, so the two builds' sizes compare fairly
+    if (project.findProperty("kotlinEngine")?.toString() == "true") {
+        packaging { jniLibs.excludes += "**/libthumbkey_predict.so" }
     }
 
     // Necessary for izzyondroid releases
@@ -116,6 +127,12 @@ android {
         buildConfig = true
     }
     namespace = "com.dessalines.thumbkey"
+}
+
+// Unit tests load the Rust engine built for this computer, when rust/predict has been built
+tasks.withType<Test>().configureEach {
+    systemProperty("java.library.path", rootProject.file("rust/predict/target/release").absolutePath)
+    environment("THUMBKEY_REQUIRE_RUST", System.getenv("THUMBKEY_REQUIRE_RUST") ?: "0")
 }
 
 dependencies {

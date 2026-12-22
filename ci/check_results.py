@@ -78,6 +78,11 @@ for r in results:
                 problems.append(f"benchmark {build}: {b['error']}")
             elif build.startswith("fork") and (b.get("idle_ticks_30s") or 0) > 10:
                 problems.append(f"benchmark {build}: {b.get('idle_ticks_30s')} ticks of CPU while idle for 30 s")
+        # The phone build must run the Rust engine; its Kotlin twin, the Kotlin one
+        for build, want in (("fork-phone-build", "Rust"), ("kotlin-phone-build", "Kotlin")):
+            got = (bench.get(build) or {}).get("engine")
+            if build in bench and got != want:
+                problems.append(f"benchmark {build}: ran the {got} engine, not {want}")
         new, old = bench.get("fork-phone-build"), bench.get("previous-release")
         if new and old and new.get("typing_ticks") and old.get("typing_ticks"):
             if new["typing_ticks"] > old["typing_ticks"] * 1.5 + 20:

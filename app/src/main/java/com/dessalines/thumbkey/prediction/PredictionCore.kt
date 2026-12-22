@@ -12,6 +12,15 @@ interface PredictionCore {
     /** The learned words, pairs and shortcuts, kept in Kotlin for now. */
     val personal: PersonalDictionary
 
+    /** Whether the AI mode's model is loaded. */
+    val hasModel: Boolean
+
+    /** Reads the AI model from its file, on a background thread; null if it can't be read. */
+    fun parseModel(bytes: ByteArray): Any?
+
+    /** Uses a model from parseModel, or none with null. On the main thread. */
+    fun setModel(model: Any?)
+
     /** Suggestions for the bar, the best first. */
     fun suggest(
         ctx: TextContext,

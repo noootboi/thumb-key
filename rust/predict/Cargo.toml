@@ -1,0 +1,22 @@
+[package]
+name = "thumbkey_predict"
+version = "0.1.0"
+edition = "2021"
+description = "Thumb-Key (Fork)'s prediction engine: word list, typo search, ranking, corrections, learned words and the AI mode's next-word model"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "0.21", default-features = false, optional = true }
+
+[features]
+default = ["jni"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

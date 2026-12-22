@@ -676,10 +676,25 @@ def cpu_ticks(pid):
         return None
 
 
-def benchmark(name, apk):
+def engine_timing():
+    """The keyboard's own count of how long its word engine took, from its dump."""
+    text = sh(f"dumpsys activity service {IME}")
+    out = {}
+    m = re.search(r"prediction engine: (\w+)", text)
+    if m:
+        out["engine"] = m.group(1)
+    for key in ("bar", "space"):
+        m = re.search(key + r" calls: (\d+), " + key + r" total us: (\d+)", text)
+        if m:
+            out[key + "_calls"] = int(m.group(1))
+            out[key + "_us"] = int(m.group(2))
+    return out
+
+
+def benchmark(name, apk, idle=True):
     """How much CPU, memory and frame time the keyboard takes while typing, and while idle."""
     print(f"== benchmark {name}", flush=True)
-    out = {"build": name}
+    out = {"build": name, "apk_bytes": os.path.getsize(apk)}
     adb("uninstall", PKG)
     adb("install", "-r", "-t", apk, check=True)
     # A newly installed keyboard can take a moment to be listed
@@ -727,22 +742,36 @@ def benchmark(name, apk):
     sh("input keyevent KEYCODE_MOVE_END")
     time.sleep(3)
     sh(f"dumpsys gfxinfo {PKG} reset")
+    e0 = engine_timing()
     c0 = cpu_ticks(pid)
     t0 = time.time()
     type_passage()
     t1 = time.time()
     c1 = cpu_ticks(pid)
+    e1 = engine_timing()
+    out["engine"] = e1.get("engine")
+    # Time spent in the word engine during the measured passage, per key typed
+    for key in ("bar", "space"):
+        calls = e1.get(key + "_calls", 0) - e0.get(key + "_calls", 0)
+        us = e1.get(key + "_us", 0) - e0.get(key + "_us", 0)
+        if e1.get(key + "_calls") is not None:
+            out[key + "_calls"] = calls
+            out[key + "_us"] = us
+            out[key + "_us_per_call"] = round(us / calls, 1) if calls else None
+    if e1.get("bar_us") is not None:
+        out["engine_us_per_key"] = round((out.get("bar_us", 0) + out.get("space_us", 0)) / len(PASSAGE), 1)
     time.sleep(2)
     gfx = sh(f"dumpsys gfxinfo {PKG}")
     # Shown and idle: nothing should run
     c2 = cpu_ticks(pid)
-    time.sleep(30)
+    time.sleep(30 if idle else 0)
     c3 = cpu_ticks(pid)
     mem = sh(f"dumpsys meminfo {PKG}")
     if None not in (c0, c1, c2, c3):
         out["typing_ticks"] = c1 - c0
         out["typing_ticks_per_100_keys"] = round((c1 - c0) * 100 / len(PASSAGE), 1)
-        out["idle_ticks_30s"] = c3 - c2
+        if idle:
+            out["idle_ticks_30s"] = c3 - c2
     out["typing_seconds"] = round(t1 - t0, 1)
     for key, pattern in [
         ("frames", r"Total frames rendered: (\d+)"),
@@ -777,6 +806,8 @@ def main():
     personal = sys.argv[6] if len(sys.argv) > 6 else None
     # The last released build, to compare speed against
     previous = sys.argv[7] if len(sys.argv) > 7 and os.path.exists(sys.argv[7]) else None
+    # The same phone build with the Kotlin word engine, to compare the Rust one against
+    kotlin = sys.argv[8] if len(sys.argv) > 8 and os.path.exists(sys.argv[8]) else None
     results = []
     if fieldtest:
         adb("install", "-r", "-t", fieldtest, check=True)
@@ -813,6 +844,12 @@ def main():
             bench.append(benchmark("previous-release", previous))
         if personal:
             bench.append(benchmark("fork-phone-build", personal))
+        # Rust against Kotlin, taking turns so neither gets a quieter emulator
+        if personal and kotlin:
+            bench.append(benchmark("kotlin-phone-build", kotlin))
+            for i in (2, 3):
+                bench.append(benchmark(f"rust-run-{i}", personal, idle=False))
+                bench.append(benchmark(f"kotlin-run-{i}", kotlin, idle=False))
     save("benchmark.json", json.dumps(bench, indent=2))
     results.append({"scenario": "Z-benchmark", "benchmark": bench, "crashes": [], "not_responding_boxes": anr_windows()})
     # Any app that stopped answering during the test, with what its main thread was doing
