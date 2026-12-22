@@ -90,6 +90,13 @@ android {
             // The version already says it's the fork
             versionNameSuffix = ""
             matchingFallbacks += listOf("debug")
+            // Optimised and shrunk like upstream's release build, which makes Compose much faster
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
@@ -112,6 +119,9 @@ android {
 }
 
 dependencies {
+    // Unit tests of the prediction engine, which is plain Kotlin
+    testImplementation("junit:junit:4.13.2")
+
     // Password manager logins in the suggestion row
     implementation("androidx.autofill:autofill:1.3.0")
 

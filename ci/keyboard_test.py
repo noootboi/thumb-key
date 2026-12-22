@@ -339,7 +339,18 @@ NUMBER_ROW_HEIGHT = 0.6
 
 
 def run(
-    name, apk, custom, suggestions, fields=False, upgrade_to=None, bar=None, layouts=None, cycle=None, numrow=False, position=0
+    name,
+    apk,
+    custom,
+    suggestions,
+    fields=False,
+    upgrade_to=None,
+    bar=None,
+    layouts=None,
+    cycle=None,
+    numrow=False,
+    position=0,
+    shortcut=False,
 ):
     print(f"== {name}", flush=True)
     result = {"scenario": name}
@@ -375,6 +386,16 @@ def run(
         sh("chmod 644 /data/local/tmp/predictions.xml")
         sh(f"run-as {PKG} mkdir -p shared_prefs")
         sh(f"run-as {PKG} cp /data/local/tmp/predictions.xml shared_prefs/predictions.xml")
+    if shortcut:
+        # A text shortcut, saved where the fork keeps learned words, as the settings would
+        learned = "# Thumbkey learned words v1\ns\taddr\t1 Main St\n"
+        local = os.path.join(OUT, "_learned.txt")
+        with open(local, "w") as f:
+            f.write(learned)
+        adb("push", local, "/data/local/tmp/learned_words.txt", check=True)
+        sh("chmod 644 /data/local/tmp/learned_words.txt")
+        sh(f"run-as {PKG} mkdir -p files/learned")
+        sh(f"run-as {PKG} cp /data/local/tmp/learned_words.txt files/learned/learned_words.txt")
     if cycle or numrow is not None:
         # The positions that the move key may cycle through, and the number row (on by default)
         fork_prefs = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
@@ -487,6 +508,46 @@ def run(
         time.sleep(2)
         checks["after_tapping_middle_ending"] = field_text()
         shot(f"{name}-2d-ending-picked")
+        if shortcut:
+            # Backspace on the keyboard right after an autocorrect puts back what was typed
+            key_w0 = CUSTOM["key_width_v18"] * d0
+            backspace = (int(w0 / 2 - 2 * key_w0), int(frame[1] + bar + 2.5 * key_h))
+            sh("input text teh")
+            time.sleep(1)
+            sh(f"input tap {space[0]} {space[1]}")
+            time.sleep(2)
+            checks["after_teh_space"] = field_text()
+            sh(f"input tap {backspace[0]} {backspace[1]}")
+            time.sleep(2)
+            checks["after_backspace_undo"] = field_text()
+            shot(f"{name}-2f-undo")
+            # A space then the shortcut and the US spelling
+            sh(f"input tap {space[0]} {space[1]}")
+            time.sleep(1)
+            sh("input text addr")
+            time.sleep(1)
+            sh(f"input tap {space[0]} {space[1]}")
+            time.sleep(2)
+            checks["after_addr_space"] = field_text()
+            sh("input text color")
+            time.sleep(1)
+            sh(f"input tap {space[0]} {space[1]}")
+            time.sleep(2)
+            checks["after_color_space"] = field_text()
+            # The word kept by the undo stays as typed
+            sh("input text teh")
+            time.sleep(1)
+            sh(f"input tap {space[0]} {space[1]}")
+            time.sleep(2)
+            checks["after_kept_teh_space"] = field_text()
+            shot(f"{name}-2g-shortcut")
+            # Closing the keyboard saves the words learned, in the fork's own folder
+            sh("input keyevent KEYCODE_BACK")
+            time.sleep(3)
+            checks["learned_files"] = sh(f"run-as {PKG} ls files/learned").split()
+            checks["learned_journal_has_quickly"] = "quickly" in sh(f"run-as {PKG} cat files/learned/learned_words.journal")
+            checks["learned_journal_keeps_teh"] = "K\tteh" in sh(f"run-as {PKG} cat files/learned/learned_words.journal")
+            checks["old_file_gone"] = "learned_words.txt" not in sh(f"run-as {PKG} ls files").split()
         if numrow:
             # Taps 5 then 0 on the number row: ten keys across the five-column keyboard, or
             # across the whole screen in the dual position
@@ -589,6 +650,96 @@ def prepare_emulator():
     ))
 
 
+# Typed one character at a time into another app's text box, with typos, so each key press
+# fills the suggestion row and some need the typo search
+PASSAGE = "i definately want to recieve teh quikc brown fox tomorow and helloiworld its a beautful day"
+
+
+def cpu_ticks(pid):
+    """User plus system CPU time of a process, in clock ticks (1/100 s)."""
+    stat = sh(f"cat /proc/{pid}/stat")
+    try:
+        rest = stat[stat.rindex(")") + 2 :].split()
+        return int(rest[11]) + int(rest[12])
+    except (ValueError, IndexError):
+        return None
+
+
+def benchmark(name, apk):
+    """How much CPU, memory and frame time the keyboard takes while typing, and while idle."""
+    print(f"== benchmark {name}", flush=True)
+    out = {"build": name}
+    adb("uninstall", PKG)
+    adb("install", "-r", "-t", apk, check=True)
+    sh(f"ime enable {IME}")
+    sh(f"ime set {IME}")
+    sh(f"am force-stop {FIELD_PKG}")
+    sh(f"am start -W -n {FIELD_PKG}/.MainActivity --ei inputType {0x1 | 0x40 | 0x4000 | 0x20000} --ei imeOptions 0")
+    time.sleep(3)
+    pos = find_edit_text()
+    if pos is None:
+        out["error"] = "no field"
+        return out
+    for _ in range(3):
+        sh(f"input tap {pos[0]} {pos[1]}")
+        time.sleep(4)
+        _, block = ime_frame()
+        if f"package={PKG}" in block:
+            break
+        sh("input keyevent KEYCODE_BACK")
+        sh(f"ime set {IME}")
+    pid = sh(f"pidof {PKG}").strip().split()
+    if not pid:
+        out["error"] = "keyboard not running"
+        return out
+    pid = pid[0]
+
+    def type_passage():
+        cmds = []
+        for ch in PASSAGE:
+            cmds.append("input keyevent 62" if ch == " " else f"input text {ch}")
+        sh("; ".join(cmds))
+
+    # Once to warm up: loads the word list and compiles the code that runs
+    type_passage()
+    sh("input keyevent KEYCODE_MOVE_END")
+    time.sleep(3)
+    sh(f"dumpsys gfxinfo {PKG} reset")
+    c0 = cpu_ticks(pid)
+    t0 = time.time()
+    type_passage()
+    t1 = time.time()
+    c1 = cpu_ticks(pid)
+    time.sleep(2)
+    gfx = sh(f"dumpsys gfxinfo {PKG}")
+    # Shown and idle: nothing should run
+    c2 = cpu_ticks(pid)
+    time.sleep(30)
+    c3 = cpu_ticks(pid)
+    mem = sh(f"dumpsys meminfo {PKG}")
+    if None not in (c0, c1, c2, c3):
+        out["typing_ticks"] = c1 - c0
+        out["typing_ticks_per_100_keys"] = round((c1 - c0) * 100 / len(PASSAGE), 1)
+        out["idle_ticks_30s"] = c3 - c2
+    out["typing_seconds"] = round(t1 - t0, 1)
+    for key, pattern in [
+        ("frames", r"Total frames rendered: (\d+)"),
+        ("janky_frames", r"Janky frames: (\d+)"),
+        ("p90_ms", r"90th percentile: (\d+)ms"),
+        ("p99_ms", r"99th percentile: (\d+)ms"),
+    ]:
+        m = re.search(pattern, gfx)
+        if m:
+            out[key] = int(m.group(1))
+    m = re.search(r"TOTAL PSS:\s+(\d+)", mem) or re.search(r"\n\s*TOTAL\s+(\d+)", mem)
+    if m:
+        out["pss_kb"] = int(m.group(1))
+    save(f"benchmark-{name}-gfxinfo.txt", gfx)
+    save(f"benchmark-{name}-meminfo.txt", mem)
+    sh("input keyevent KEYCODE_BACK")
+    return out
+
+
 def anr_windows():
     """Names of any "isn't responding" boxes showing now."""
     return re.findall(r"Application Not Responding: (\S+)\}", sh("dumpsys window windows"))
@@ -602,6 +753,8 @@ def main():
     fieldtest = sys.argv[4] if len(sys.argv) > 4 else None
     AUTOFILL_APK = sys.argv[5] if len(sys.argv) > 5 else None
     personal = sys.argv[6] if len(sys.argv) > 6 else None
+    # The last released build, to compare speed against
+    previous = sys.argv[7] if len(sys.argv) > 7 and os.path.exists(sys.argv[7]) else None
     results = []
     if fieldtest:
         adb("install", "-r", "-t", fieldtest, check=True)
@@ -613,7 +766,9 @@ def main():
     results += [
         run("A-upstream-custom-settings", upstream, True, None),
         run("B-fork-custom-settings-suggestions-off", fork, True, False),
-        run("C-fork-custom-settings-suggestions-on", fork, True, True),
+        # Also: backspace undoes an autocorrect, a text shortcut, Australian spelling, and the
+        # learned words saved in their own folder
+        run("C-fork-custom-settings-suggestions-on", fork, True, True, shortcut=True),
         # The suggestion row's own sliders: taller, and only as wide as the keyboard
         run("H-fork-taller-keyboard-width-row", fork, True, True, bar={"height": 56, "width": 0, "count": 7, "font": 22}),
         # The fork's dual versions of the symbols and compose layouts, with words symbols dual
@@ -627,6 +782,17 @@ def main():
         # Default settings, with the number row on as it is by default
         run("E-fork-default-settings", fork, False, True, numrow=None),
     ]
+    # Speed: the same typing with each build, the upstream one first
+    bench = []
+    if fieldtest:
+        bench.append(benchmark("upstream-debug", upstream))
+        bench.append(benchmark("fork-debug", fork))
+        if previous:
+            bench.append(benchmark("previous-release", previous))
+        if personal:
+            bench.append(benchmark("fork-phone-build", personal))
+    save("benchmark.json", json.dumps(bench, indent=2))
+    results.append({"scenario": "Z-benchmark", "benchmark": bench, "crashes": [], "not_responding_boxes": anr_windows()})
     # Any app that stopped answering during the test, with what its main thread was doing
     save("anr-reports.txt", sh("dumpsys dropbox --print data_app_anr") + sh("dumpsys dropbox --print system_app_anr"))
     save("results.json", json.dumps(results, indent=2, default=str))

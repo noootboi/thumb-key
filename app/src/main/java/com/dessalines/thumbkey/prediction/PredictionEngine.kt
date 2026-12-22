@@ -32,6 +32,9 @@ data class Suggestion(
 /**
  * Ranks completions, corrections and next words. Plain Kotlin: the keyboard feeds it the text
  * before the cursor and shows what it returns.
+ *
+ * The typo search and the scoring context are worked out once per text and reused, so the bar
+ * and the space that follows always agree, and a space costs no second search.
  */
 class PredictionEngine(
     private val dict: WordDictionary,
@@ -48,19 +51,74 @@ class PredictionEngine(
 
     var australian = true
 
-    fun isKnown(word: String): Boolean =
-        dict.indexOf(word) >= 0 ||
-            personal.count(word) >= KNOWN_COUNT ||
-            (australian && usToAu.containsValue(word.lowercase()))
+    // What one text worked out to, kept until the text, the learned words or the settings change
+    private class Memo(
+        val ctx: TextContext,
+        val version: Long,
+        val mode: PredictionMode,
+        val australian: Boolean,
+        val neural: NeuralPredictor?,
+    ) {
+        // The key word pairs are learned under, and the words that followed it
+        var prev: String? = null
+        var pairs: Map<String, Int>? = null
+
+        // The model's log probabilities for the next word, in AI mode
+        var logProbs: FloatArray? = null
+        var near: List<Pair<String, Float>>? = null
+        var correctionDone = false
+        var correction: String? = null
+    }
+
+    private var memo: Memo? = null
+
+    private fun memoFor(ctx: TextContext): Memo {
+        val m = memo
+        if (m != null &&
+            m.version == personal.version &&
+            m.mode == mode &&
+            m.australian == australian &&
+            m.neural === neural &&
+            m.ctx == ctx
+        ) {
+            return m
+        }
+        val fresh = Memo(ctx, personal.version, mode, australian, neural)
+        fresh.prev = previousKey(ctx)
+        fresh.pairs = fresh.prev?.let { personal.pairsAfter(it) }
+        val nn = neural
+        if (mode == PredictionMode.AI && nn != null) fresh.logProbs = nn.logProbs(modelContext(ctx))
+        memo = fresh
+        return fresh
+    }
+
+    fun isKnown(word: String): Boolean {
+        if (dict.indexOf(word) >= 0) return true
+        val lower = word.lowercase()
+        return personal.countOfKey(lower) >= KNOWN_COUNT ||
+            personal.isKept(lower) ||
+            (!australian && lower in usToAu)
+    }
+
+    /** The text shortcut for the end of `ctx`, and how many characters before the cursor it replaces. */
+    fun shortcutAt(ctx: TextContext): Pair<String, Int>? {
+        if (ctx.token.isNotEmpty()) shortcutFor(ctx.token)?.let { return it to ctx.token.length }
+        if (ctx.usable && ctx.typed.isNotEmpty() && ctx.typed != ctx.token) {
+            shortcutFor(ctx.typed)?.let { return it to ctx.typed.length }
+        }
+        return null
+    }
 
     /** Suggestions for the bar, the best first. */
     fun suggest(
         ctx: TextContext,
         max: Int = 3,
     ): List<Suggestion> {
-        if (!ctx.usable) return emptyList()
+        val shortcut = shortcutAt(ctx)?.first
+        if (!ctx.usable) return if (shortcut != null) listOf(Suggestion(shortcut, SuggestionKind.SHORTCUT, true)) else emptyList()
         if (ctx.typed.isEmpty()) return nextWords(ctx, max)
 
+        val m = memoFor(ctx)
         val typed = ctx.typed
         val scores = HashMap<String, Pair<String, Float>>()
 
@@ -73,24 +131,25 @@ class PredictionEngine(
             if (old == null || old.second < score) scores[key] = word to score
         }
 
-        dict.completions(typed, 12).forEach { i ->
+        val completions = dict.completions(typed, 12)
+        completions.forEach { i ->
             val w = dict.word(i)
-            var s = score(ctx, w, i)
+            var s = score(m, w, w.lowercase(), i)
             if (w.length == typed.length) s += EXACT_BONUS else s -= 0.12f * (w.length - typed.length)
             offer(w, s)
         }
         personal.completions(typed, 6).forEach { e ->
             if (e.count < KNOWN_COUNT && !e.word.equals(typed, true)) return@forEach
             val i = dict.indexOf(e.word)
-            var s = score(ctx, e.word, i)
+            var s = score(m, e.word, e.word.lowercase(), i)
             if (e.word.length == typed.length) s += EXACT_BONUS else s -= 0.12f * (e.word.length - typed.length)
             offer(e.word, s)
         }
-        if (typed.length >= 2) {
-            nearScores(ctx, typed).forEach { (w, s) -> offer(w, s) }
+        // A known word with enough completions needs no typo search
+        if (typed.length >= 2 && !(isKnown(typed) && completions.size >= max)) {
+            nearScores(m).forEach { (w, s) -> offer(w, s) }
         }
         val correction = correctionFor(ctx)
-        val shortcut = shortcutFor(typed)
 
         val ranked =
             scores.values
@@ -119,25 +178,49 @@ class PredictionEngine(
 
     /**
      * What a space or punctuation mark would put in place of the typed word, or null to keep it:
-     * a text shortcut, an Australian spelling, a missing apostrophe or a typo fix.
+     * a text shortcut, a missing apostrophe, an Australian spelling, a capital I or a typo fix.
      */
     fun correctionFor(ctx: TextContext): String? {
-        if (!ctx.usable) return null
+        if (!ctx.usable || ctx.typed.isEmpty()) return null
+        val m = memoFor(ctx)
+        if (!m.correctionDone) {
+            m.correction = computeCorrection(m)
+            m.correctionDone = true
+        }
+        return m.correction
+    }
+
+    private fun computeCorrection(m: Memo): String? {
+        val ctx = m.ctx
         val typed = ctx.typed
-        if (typed.isEmpty()) return null
         shortcutFor(typed)?.let { return it }
+        val lower = typed.lowercase()
+        // Undone corrections stay undone
+        if (personal.isKept(lower)) return null
         if (typed == "i") return "I"
         if (typed.length < 2) return null
-        val lower = typed.lowercase()
-        if (australian) usToAu[lower]?.let { return applyCase(typed, it) }
-        if (personal.count(typed) >= KNOWN_COUNT) return null
+        CONTRACTIONS[lower]?.let { return applyCase(typed, it) }
+        if (australian) {
+            usToAu[lower]?.let { return applyCase(typed, it) }
+        } else if (lower in usToAu) {
+            return null
+        }
+        if (personal.countOfKey(lower) >= KNOWN_COUNT) return null
+        val di = dict.indexOf(typed)
+        if (di >= 0) {
+            // "i'm" and "i'll" take their capital I
+            val canonical = dict.word(di)
+            if (canonical != typed && canonical.startsWith("I'") && !isAllCaps(typed)) return canonical
+            return if (mode == PredictionMode.AI) confusionFix(m) else null
+        }
         apostrophes[lower]?.let { return applyCase(typed, it) }
-        if (dict.indexOf(typed) >= 0) return if (mode == PredictionMode.AI) confusionFix(ctx) else null
+        // A plural possessive like "students'" is right when the word before the mark is
+        if (typed.endsWith('\'') && isKnown(typed.dropLast(1))) return null
         // Names in the middle of a sentence, and words like "iPhone", stay as typed
         if (typed[0].isUpperCase() && !ctx.sentenceStart && !isAllCaps(typed)) return null
         if (typed.length > 1 && typed.substring(1).any { it.isUpperCase() } && !isAllCaps(typed)) return null
 
-        val ranked = nearScores(ctx, typed).sortedByDescending { it.second }
+        val ranked = nearScores(m).sortedByDescending { it.second }
         val split = spaceFix(ctx)
         val best = ranked.firstOrNull()
         // An I typed in place of a space, unless a closer typo fix scores higher
@@ -201,7 +284,7 @@ class PredictionEngine(
                 else -> return null
             }
         if (z < MIN_SPLIT_ZIPF) return null
-        return score(ctx, part, i)
+        return score(memoFor(ctx), part, lower, i)
     }
 
     /**
@@ -214,17 +297,19 @@ class PredictionEngine(
         max: Int = 3,
     ): List<Suggestion> {
         if (word.length < 2 || word.contains(' ')) return emptyList()
+        val m = memoFor(ctx)
         val scores = HashMap<String, Pair<String, Float>>()
         dict.completions(word, 16).forEach { i ->
             val w = dict.word(i)
             if (w.length > word.length && w.length <= word.length + MAX_ENDING) {
-                scores[w.lowercase()] = w to score(ctx, w, i)
+                val key = w.lowercase()
+                scores[key] = w to score(m, w, key, i)
             }
         }
         personal.completions(word, 6).forEach { e ->
             if (e.count < KNOWN_COUNT || e.word.length <= word.length || e.word.length > word.length + MAX_ENDING) return@forEach
             val key = e.word.lowercase()
-            val s = score(ctx, e.word, dict.indexOf(e.word))
+            val s = score(m, e.word, key, dict.indexOf(e.word))
             if ((scores[key]?.second ?: Float.NEGATIVE_INFINITY) < s) scores[key] = e.word to s
         }
         return scores.values
@@ -246,40 +331,41 @@ class PredictionEngine(
 
     fun shortcutFor(typed: String): String? = personal.shortcuts[typed] ?: personal.shortcuts[typed.lowercase()]
 
-    // Typo matches and their scores
-    private fun nearScores(
-        ctx: TextContext,
-        typed: String,
-    ): List<Pair<String, Float>> {
+    // Typo matches and their scores, searched once per text
+    private fun nearScores(m: Memo): List<Pair<String, Float>> {
+        m.near?.let { return it }
+        val typed = m.ctx.typed
         val maxDistance = if (typed.length <= 4) 1 else 2
-        return dict
-            .nearMatches(typed, maxDistance)
-            .filter { it.second > 0 }
-            .map { (i, d) ->
-                val w = dict.word(i)
-                var s = score(ctx, w, i) - DISTANCE_PENALTY * d
-                if (w[0].lowercaseChar() != typed[0].lowercaseChar()) s -= FIRST_LETTER_PENALTY
-                w to s
-            }
+        val first = typed[0].lowercaseChar()
+        val out = ArrayList<Pair<String, Float>>()
+        for ((i, d) in dict.nearMatches(typed, maxDistance)) {
+            if (d <= 0) continue
+            val w = dict.word(i)
+            var s = score(m, w, w.lowercase(), i) - DISTANCE_PENALTY * d
+            if (w[0].lowercaseChar() != first) s -= FIRST_LETTER_PENALTY
+            out.add(w to s)
+        }
+        m.near = out
+        return out
     }
 
+    // How likely `word` is here. `lower` is the word in lowercase.
     private fun score(
-        ctx: TextContext,
+        m: Memo,
         word: String,
+        lower: String,
         dictIndex: Int,
     ): Float {
         val z = if (dictIndex >= 0) dict.zipf(dictIndex) else UNLISTED_ZIPF
-        var s = blendedZipf(z, personal.count(word))
-        val prev = previousKey(ctx)
-        if (prev != null) {
-            val pairs = personal.pairCount(prev, word)
-            if (pairs > 0) s += PAIR_BONUS + PAIR_WEIGHT * log10(1f + pairs)
-        }
-        val nn = neural
-        if (mode == PredictionMode.AI && nn != null) {
-            val i = nn.indexOf(word)
+        var s = blendedZipf(z, personal.countOfKey(lower))
+        val pairs = m.pairs?.get(lower) ?: 0
+        if (pairs > 0) s += PAIR_BONUS + PAIR_WEIGHT * log10(1f + pairs)
+        val lp = m.logProbs
+        val nn = m.neural
+        if (lp != null && nn != null) {
+            val i = nn.indexOf(lower)
             if (i >= 0) {
-                val lp10 = nn.logProbs(modelContext(ctx))[i] / LN10
+                val lp10 = lp[i] / LN10
                 s += (AI_WEIGHT * (lp10 - (z - 9f))).coerceIn(-1.5f, 2.5f)
             }
         }
@@ -333,12 +419,13 @@ class PredictionEngine(
     }
 
     // Their, there and they're: in AI mode the model picks the one that fits the words before
-    private fun confusionFix(ctx: TextContext): String? {
-        val nn = neural ?: return null
+    private fun confusionFix(m: Memo): String? {
+        val ctx = m.ctx
+        val nn = m.neural ?: return null
+        val lp = m.logProbs ?: return null
         if (ctx.previous.isEmpty()) return null
         val lower = ctx.typed.lowercase()
         val set = CONFUSIONS.firstOrNull { lower in it } ?: return null
-        val lp = nn.logProbs(modelContext(ctx))
         val own = nn.indexOf(lower)
         if (own < 0) return null
         var best: String? = null
@@ -366,8 +453,9 @@ class PredictionEngine(
     fun previousKey(ctx: TextContext): String? = ctx.previous.lastOrNull() ?: if (ctx.sentenceStart) SENTENCE_START else null
 
     companion object {
-        const val KNOWN_COUNT = 2
-        const val SENTENCE_START = "\u0002"
+        // A word not in the word list counts as a real word after this many uses, or one tap
+        const val KNOWN_COUNT = 3
+        const val SENTENCE_START = PersonalDictionary.SENTENCE_START
         private const val UNLISTED_ZIPF = 2.5f
         private const val PERSONAL_SHARE = 0.6f
         private const val PERSONAL_RAMP = 200f
@@ -383,6 +471,16 @@ class PredictionEngine(
         private const val MAX_ENDING = 5
         private const val CONFUSION_RATIO = 30f
         private val LN10 = ln(10f)
+
+        // Contractions typed without the apostrophe that are also words, which Gboard fixes too
+        private val CONTRACTIONS =
+            mapOf(
+                "cant" to "can't",
+                "wont" to "won't",
+                "whats" to "what's",
+                "shes" to "she's",
+                "hes" to "he's",
+            )
 
         private val CONFUSIONS =
             listOf(

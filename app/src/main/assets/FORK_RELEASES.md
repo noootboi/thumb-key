@@ -1,5 +1,17 @@
 ## Next
 
+- Rebuilt for speed: suggestions take about a fifth of the work per key press, nothing runs while the keyboard is hidden, and learned words save without slowing typing.
+- Fewer wrong corrections: real words like Sundays and Americans stay as typed, cant becomes can't, and i'm becomes I'm.
+- A word you put back with backspace after an autocorrect stays as you typed it from then on.
+- Turning off Australian spelling now keeps US spellings like color.
+- Enter learns the last word, and a new line corrects it like a space.
+- Text shortcuts can include numbers and symbols, like a1.
+- Tapping a suggestion in the middle of a word replaces the whole word.
+- Suggestion row and number row settings show on the keyboard straight away.
+- The phone build is optimised like the original app's release build.
+
+## 6.1.0-fork.39
+
 - The update pop-up lists recent changes on a fresh install, and says when an update only has small fixes.
 
 ## 6.1.0-fork.38

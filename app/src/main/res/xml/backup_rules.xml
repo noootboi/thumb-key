@@ -4,4 +4,5 @@
 <full-backup-content>
     <exclude domain="file" path="learned_words.txt" />
     <exclude domain="file" path="learned_words.txt.tmp" />
+    <exclude domain="file" path="learned/" />
 </full-backup-content>

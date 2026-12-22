@@ -45,6 +45,12 @@ jobs:
           # One build at a time: both read and write the same settings database schema file
           { ./gradlew assembleDebug --stacktrace && ./gradlew assemblePersonal --stacktrace; } 2>&1 | tee build-log.txt
 
+      # The prediction engine's unit tests: a build that fails one goes no further
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee unit-test-log.txt
+
       # What the app may do, from the built APK's manifest: it must not ask for internet access
       - name: Check permissions
         run: |
@@ -75,6 +81,7 @@ jobs:
           files="build-log.txt"
           [ -f lint-log.txt ] && files="$files lint-log.txt"
           [ -f permissions.txt ] && files="$files permissions.txt"
+          [ -f unit-test-log.txt ] && files="$files unit-test-log.txt"
           personal=$(ls app/build/outputs/apk/personal/*.apk 2>/dev/null | head -n 1 || true)
           if [ -n "$personal" ]; then
             cp "$personal" thumbkey-fork.apk
@@ -158,6 +165,16 @@ jobs:
           name: test-apks
           path: .
 
+      # The last released build, to compare typing speed against
+      - name: Download the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName' || true)
+          if [ -n "$tag" ]; then gh release download "$tag" --pattern '*.apk' --output previous.apk || true; fi
+          ls -la previous.apk || echo "no previous release"
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -178,7 +195,7 @@ jobs:
           disable-spellchecker: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/debug/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk "$(ls fork-apk/personal/*.apk | head -n 1)"
+          script: python3 ci/keyboard_test.py test-results "$(ls fork-apk/debug/*.apk | head -n 1)" upstream.apk fieldtest.apk autofilltest.apk "$(ls fork-apk/personal/*.apk | head -n 1)" previous.apk
 
       # Only a build that passes every check is released for the phone to update to
       - name: Check the results
@@ -203,7 +220,8 @@ jobs:
   # and installs new versions, so the keyboard itself never needs internet access.
   release:
     needs: [build, emulator-test]
-    if: github.ref == 'refs/heads/claude/project-thread-9ucw3r'
+    # A commit whose message says [no release] is tested but not released, for work in progress
+    if: github.ref == 'refs/heads/claude/project-thread-9ucw3r' && !contains(github.event.head_commit.message, '[no release]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

@@ -16,7 +16,7 @@ def expect(name, what, got, want):
 
 
 by_name = {r["scenario"][0]: r for r in results}
-for letter in "ABCDEFGHIJK":
+for letter in "ABCDEFGHIJKZ":
     if letter not in by_name:
         problems.append(f"scenario {letter} missing")
 
@@ -59,6 +59,29 @@ for r in results:
         # The pop-up on first open leads with the fork's version and its newest changes
         cl = r.get("changelog") or {}
         expect(name, "update pop-up with the fork's notes", (cl.get("fork_title"), cl.get("fork_notes")), (True, True))
+    if name[0] == "C":
+        ac = r.get("autocorrect") or {}
+        expect(name, "teh corrected", ac.get("after_teh_space"), "hello world quickly the ")
+        expect(name, "backspace undo", ac.get("after_backspace_undo"), "hello world quickly teh")
+        expect(name, "shortcut", ac.get("after_addr_space"), "hello world quickly teh 1 Main St ")
+        expect(name, "Australian spelling", ac.get("after_color_space"), "hello world quickly teh 1 Main St colour ")
+        expect(name, "kept word", ac.get("after_kept_teh_space"), "hello world quickly teh 1 Main St colour teh ")
+        expect(name, "journal learned", ac.get("learned_journal_has_quickly"), True)
+        expect(name, "journal kept", ac.get("learned_journal_keeps_teh"), True)
+        expect(name, "old file moved", ac.get("old_file_gone"), True)
+    if name[0] == "Z":
+        # Nothing may run while the keyboard sits idle, and the phone build may not take
+        # much more CPU to type than the last release did
+        bench = {b.get("build"): b for b in r.get("benchmark") or []}
+        for build, b in bench.items():
+            if b.get("error"):
+                problems.append(f"benchmark {build}: {b['error']}")
+            elif build.startswith("fork") and (b.get("idle_ticks_30s") or 0) > 10:
+                problems.append(f"benchmark {build}: {b.get('idle_ticks_30s')} ticks of CPU while idle for 30 s")
+        new, old = bench.get("fork-phone-build"), bench.get("previous-release")
+        if new and old and new.get("typing_ticks") and old.get("typing_ticks"):
+            if new["typing_ticks"] > old["typing_ticks"] * 1.5 + 20:
+                problems.append(f"benchmark: phone build took {new['typing_ticks']} ticks to type, the last release {old['typing_ticks']}")
     if name[0] == "J":
         expect(name, "number row", (r.get("autocorrect") or {}).get("after_number_row"), "hello world quickly 50")
     if name[0] == "K":

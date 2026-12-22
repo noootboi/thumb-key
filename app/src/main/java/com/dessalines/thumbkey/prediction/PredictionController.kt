@@ -1,5 +1,7 @@
 package com.dessalines.thumbkey.prediction
 
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.util.Log
 import android.view.View
@@ -17,7 +19,8 @@ import com.dessalines.thumbkey.IMEService
  * suggestion bar, corrects the word when a space or punctuation mark is typed, puts the typed
  * word back on the backspace right after, and learns the words typed.
  *
- * It does nothing while the keyboard is hidden.
+ * It does nothing while the keyboard is hidden. It reads the text before the cursor once per
+ * cursor move, and a space typed right after reuses that read.
  */
 class PredictionController(
     private val ime: IMEService,
@@ -33,6 +36,7 @@ class PredictionController(
     // The suggestion row's size, from its own sliders in the suggestion settings
     var barHeightDp by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_HEIGHT)
         private set
+
     // Its width, centred, left or right, and in the dual position
     var barWidthPercent by mutableIntStateOf(PredictionSettings.DEFAULT_BAR_WIDTH)
         private set
@@ -88,6 +92,15 @@ class PredictionController(
 
     private var lastCorrection: Correction? = null
 
+    // The text before the cursor as last read, valid until the selection changes again. A space
+    // typed right after reuses it, so it costs no second read from the app.
+    private var cachedContext: TextContext? = null
+    private var cachedAt = -1
+    private var selectionVersion = 0
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val refreshTask = Runnable { refresh() }
+
     fun onStartInputView(info: EditorInfo?) {
         val settings = PredictionSettings(ime)
         // Layouts that build characters as they're typed, like Hangul, keep their own composing text
@@ -96,12 +109,7 @@ class PredictionController(
         autocorrectHere = active && !loginBox && settings.autocorrect && info != null && allowsAutocorrect(info)
         learnHere = active && !loginBox && settings.learning && info != null && !isPrivate(info)
         barVisible = active
-        barHeightDp = settings.barHeight
-        barWidthPercent = settings.barWidth
-        barWidthPercentDual = settings.barWidthDual
-        barCountNormal = settings.barCount
-        barCountDual = settings.barCountDual
-        barFontSp = settings.barFont
+        loadBarSettings(settings)
         // Which app and kind of box only reach the log when it's switched on over USB debugging
         // (adb shell setprop log.tag.ThumbkeyPredictions DEBUG), as the emulator test does
         if (info != null && Log.isLoggable(TAG, Log.DEBUG)) {
@@ -114,32 +122,66 @@ class PredictionController(
         }
         lastCorrection = null
         keptThisSession.clear()
+        beforeUnsupported = false
+        invalidateContext()
         suggestions = emptyList()
         if (active) PredictionStore.ensureLoaded(ime) { refresh() }
     }
 
+    /** Reads the suggestion row's size settings again, as after they change in the settings. */
+    fun loadBarSettings(settings: PredictionSettings = PredictionSettings(ime)) {
+        barHeightDp = settings.barHeight
+        barWidthPercent = settings.barWidth
+        barWidthPercentDual = settings.barWidthDual
+        barCountNormal = settings.barCount
+        barCountDual = settings.barCountDual
+        barFontSp = settings.barFont
+    }
+
     fun onFinishInputView() {
+        // Nothing runs while the keyboard is hidden, even if the app still reports cursor moves
+        active = false
+        handler.removeCallbacks(refreshTask)
         suggestions = emptyList()
         autofillViews = emptyList()
         loginBox = false
         lastCorrection = null
-        PredictionStore.saveIfNeeded(ime)
+        invalidateContext()
+        PredictionStore.flush()
     }
 
     fun onSelectionChanged(
         selStart: Int,
         selEnd: Int,
     ) {
-        if (!active) return
+        if (!active || !ime.isInputViewShown) return
+        invalidateContext()
         if (selStart != selEnd) {
+            // A selection: nothing to suggest, and a backspace deletes it rather than undoing
+            lastCorrection = null
+            handler.removeCallbacks(refreshTask)
             suggestions = emptyList()
             return
         }
-        refresh()
+        // Moves that come together, like a correction's delete and type, fill the bar once
+        handler.removeCallbacks(refreshTask)
+        handler.post(refreshTask)
+    }
+
+    /** Called before any key action that changes the text other than typing and backspace. */
+    fun invalidate() {
+        lastCorrection = null
+        invalidateContext()
+    }
+
+    private fun invalidateContext() {
+        selectionVersion++
+        cachedContext = null
     }
 
     /** Fills the bar for the text before the cursor. */
     fun refresh() {
+        handler.removeCallbacks(refreshTask)
         val e = PredictionStore.engine
         if (!active || e == null || ime.isInputRedirected) {
             suggestions = emptyList()
@@ -150,39 +192,48 @@ class PredictionController(
             suggestions = it
             return
         }
-        val ctx = readContext(ic) ?: return
+        val ctx = currentContext(ic) ?: return
         val list = e.suggest(ctx, barCount)
         suggestions = if (autocorrectHere && ctx.typed.lowercase() !in keptThisSession) list else list.map { it.copy(autoCorrect = false) }
     }
 
     /**
      * Called before the keyboard types `text`. A space or punctuation mark after a word may
-     * correct or expand it first, and the word is learned.
+     * correct or expand it first, and the word is learned. With `correct` false the word is only
+     * learned, as when a message is sent.
      */
-    fun beforeCommit(text: String) {
+    fun beforeCommit(
+        text: String,
+        correct: Boolean = true,
+    ) {
         if (!active || ime.isInputRedirected || text.isEmpty()) return
         val e = PredictionStore.engine ?: return
-        val startsWithSeparator = text[0] in SEPARATORS
-        if (!startsWithSeparator) {
+        if (text[0] !in SEPARATORS) {
             lastCorrection = null
             return
         }
         val ic = ime.appConnectionOrNull() ?: return
-        val ctx = readContext(ic) ?: return
+        val ctx = currentContext(ic) ?: return
         lastCorrection = null
-        if (ctx.typed.isEmpty() || !ctx.usable) return
+        invalidateContext()
+        val shortcut = if (correct && !loginBox) e.shortcutAt(ctx) else null
+        if (shortcut == null && (ctx.typed.isEmpty() || !ctx.usable)) return
+        // In the middle of a word, a space splits it: nothing is corrected or learned
+        if (ctx.typed.isNotEmpty() && ic.getTextAfterCursor(1, 0)?.firstOrNull()?.isLetter() == true) return
 
-        val shortcut = e.shortcutFor(ctx.typed)
-        val fix =
+        var fix =
             when {
-                shortcut != null -> shortcut
-                autocorrectHere && ctx.typed.lowercase() !in keptThisSession -> e.correctionFor(ctx)
+                shortcut != null -> shortcut.first
+                correct && autocorrectHere && ctx.typed.lowercase() !in keptThisSession -> e.correctionFor(ctx)
                 else -> null
             }
+        val replaced = shortcut?.second ?: ctx.typed.length
+        val original = if (shortcut != null) ctx.token.takeLast(replaced) else ctx.typed
+        if (fix != null && ctx.curly && shortcut == null) fix = fix.replace('\'', '\u2019')
         var learned = false
-        if (fix != null && fix != ctx.typed) {
+        if (fix != null && fix != original) {
             ic.beginBatchEdit()
-            ic.deleteSurroundingText(ctx.typed.length, 0)
+            ic.deleteSurroundingText(replaced, 0)
             ic.commitText(fix, 1)
             ic.endBatchEdit()
             val split = fix.contains(' ')
@@ -201,8 +252,8 @@ class PredictionController(
                 }
             }
             val endings = if (shortcut == null && !split) e.endingsFor(ctx, fix, barCount) else emptyList()
-            lastCorrection = Correction(ctx.typed, fix, text, e.previousKey(ctx), learned, endings)
-        } else {
+            lastCorrection = Correction(original, fix, text, e.previousKey(ctx), learned, endings)
+        } else if (ctx.usable) {
             learn(e, ctx, ctx.typed)
         }
     }
@@ -216,15 +267,18 @@ class PredictionController(
         val expected = c.replacement + c.separator
         val before = ic.getTextBeforeCursor(expected.length, 0)?.toString() ?: return false
         if (before != expected) return false
+        // A selection is deleted by the backspace, not undone
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return false
+        invalidateContext()
         ic.beginBatchEdit()
         ic.deleteSurroundingText(expected.length, 0)
         ic.commitText(c.original, 1)
         ic.endBatchEdit()
         val e = PredictionStore.engine
         if (e != null && c.learned) e.personal.unlearn(c.previousKey, c.replacement)
-        // Keep the word from now on: learned where learning is on, for this field otherwise
-        if (e != null && learnHere) {
-            e.personal.learn(null, c.original, PredictionEngine.KNOWN_COUNT)
+        // Keep the word as typed from now on: for good where learning is on, for this field otherwise
+        if (e != null && learnHere && !c.original.contains(' ')) {
+            e.personal.keep(c.original)
         } else {
             keptThisSession.add(c.original.lowercase())
         }
@@ -240,11 +294,23 @@ class PredictionController(
             pickEnding(e, ic, s)
             return
         }
-        val ctx = readContext(ic) ?: return
+        val ctx = currentContext(ic) ?: return
         lastCorrection = null
+        invalidateContext()
+        val replaced = if (s.kind == SuggestionKind.SHORTCUT) e.shortcutAt(ctx)?.second ?: ctx.typed.length else ctx.typed.length
+        // The rest of the word when the cursor is inside it, and whether a space already follows
+        val after = ic.getTextAfterCursor(MAX_WORD_LENGTH, 0)?.toString() ?: ""
+        var wordAfter = 0
+        while (wordAfter < after.length &&
+            (after[wordAfter].isLetter() || after[wordAfter] == '\'' || after[wordAfter] == '\u2019')
+        ) {
+            wordAfter++
+        }
+        val next = after.getOrNull(wordAfter)
+        val space = if (next == null || !(next.isWhitespace() || next in CLOSING)) " " else ""
         ic.beginBatchEdit()
-        if (ctx.typed.isNotEmpty()) ic.deleteSurroundingText(ctx.typed.length, 0)
-        ic.commitText(s.text + " ", 1)
+        if (replaced > 0 || wordAfter > 0) ic.deleteSurroundingText(replaced, wordAfter)
+        ic.commitText(s.text + space, 1)
         ic.endBatchEdit()
         when (s.kind) {
             SuggestionKind.SHORTCUT -> {}
@@ -283,6 +349,7 @@ class PredictionController(
     ) {
         val c = lastCorrection ?: return
         lastCorrection = null
+        invalidateContext()
         val expected = c.replacement + c.separator
         val before = ic.getTextBeforeCursor(expected.length, 0)?.toString()
         if (before != expected) {
@@ -296,7 +363,6 @@ class PredictionController(
         if (c.learned) e.personal.unlearn(c.previousKey, c.replacement)
         if (learnHere && s.text.length <= MAX_WORD_LENGTH) {
             e.personal.learn(c.previousKey, e.canonical(s.text) ?: s.text)
-            if (e.personal.unsaved >= PredictionStore.SAVE_EVERY) PredictionStore.saveIfNeeded(ime)
         }
     }
 
@@ -333,26 +399,43 @@ class PredictionController(
         times: Int = 1,
     ): Boolean {
         if (!learnHere || word.length > MAX_WORD_LENGTH || word.any { it.isDigit() }) return false
-        // The dictionary's spelling, or the one learned before when a sentence start capitalised it
+        // The dictionary's spelling; or the one learned before; or, for a new word a sentence
+        // start capitalised, lowercase, until it's typed with a capital in the middle of one
         val display =
             e.canonical(word)
-                ?: if (ctx.sentenceStart) e.personal.entry(word)?.word ?: word else word
+                ?: if (ctx.sentenceStart) e.personal.entry(word)?.word ?: word.lowercase() else word
         e.personal.learn(e.previousKey(ctx), display, times)
-        if (e.personal.unsaved >= PredictionStore.SAVE_EVERY) PredictionStore.saveIfNeeded(ime)
         return true
     }
 
-    private fun readContext(ic: InputConnection? = ime.appConnectionOrNull()): TextContext? {
+    // The text before the cursor, from the cache while the selection hasn't moved since
+    private fun currentContext(ic: InputConnection?): TextContext? {
+        cachedContext?.let { if (cachedAt == selectionVersion) return it }
+        val ctx = readContext(ic) ?: return null
+        cachedContext = ctx
+        cachedAt = selectionVersion
+        return ctx
+    }
+
+    // Apps that don't answer for the text before the cursor, so the whole text isn't asked for
+    // on every key
+    private var beforeUnsupported = false
+
+    private fun readContext(ic: InputConnection?): TextContext? {
         if (ic == null) return null
-        val before = ic.getTextBeforeCursor(CONTEXT_CHARS, 0) ?: textBeforeFromExtracted(ic) ?: return null
+        val before =
+            (if (beforeUnsupported) null else ic.getTextBeforeCursor(CONTEXT_CHARS, 0))
+                ?: textBeforeFromExtracted(ic)?.also { beforeUnsupported = true }
+                ?: return null
         return TextContext.parse(before, before.length < CONTEXT_CHARS)
     }
 
-    // Some apps' text boxes don't answer for the text before the cursor, but do give the whole text
+    // Some apps' text boxes don't answer for the text before the cursor, but do give the text
     private fun textBeforeFromExtracted(ic: InputConnection): CharSequence? {
-        val extracted = ic.getExtractedText(ExtractedTextRequest(), 0) ?: return null
+        val request = ExtractedTextRequest().apply { hintMaxChars = CONTEXT_CHARS * 4 }
+        val extracted = ic.getExtractedText(request, 0) ?: return null
         val text = extracted.text ?: return null
-        val end = extracted.selectionStart
+        val end = extracted.selectionStart - extracted.startOffset
         if (end < 0 || end > text.length) return null
         return text.subSequence(maxOf(0, end - CONTEXT_CHARS), end)
     }
@@ -362,6 +445,9 @@ class PredictionController(
         private const val CONTEXT_CHARS = 80
         private const val MAX_WORD_LENGTH = 40
         private const val SEPARATORS = " .,!?;:)\"\n"
+
+        // Marks after which a picked word needs no space of its own
+        private const val CLOSING = ".,!?;:)\"'"
 
         private fun variation(info: EditorInfo) = info.inputType and InputType.TYPE_MASK_VARIATION
 

@@ -1,10 +1,17 @@
 package com.dessalines.thumbkey.prediction
 
+import java.util.TreeMap
+
 /**
- * The words and word pairs this phone's owner types, with how often. It stays on the phone: it's
- * saved to the app's own files and leaves only through the export the user starts.
+ * The words and word pairs this phone's owner types, with how often, the words kept by undoing
+ * their correction, and the text shortcuts. It stays on the phone: it's saved to the app's own
+ * files and leaves only through the export the user starts.
  *
  * Keys are lowercase. Each word keeps the spelling it was last learned with, like "Raymond".
+ *
+ * Every change is also reported to [onChange] as one line, so the saving thread can keep its own
+ * copy and append the line to a journal, instead of rewriting the whole file on the typing thread.
+ * [applyChange] replays such a line.
  */
 class PersonalDictionary {
     class Entry(
@@ -12,8 +19,13 @@ class PersonalDictionary {
         var count: Int,
     )
 
-    private val unigrams = HashMap<String, Entry>()
+    // Sorted, so the words starting with what's typed are one range
+    private val unigrams = TreeMap<String, Entry>()
     private val bigrams = HashMap<String, HashMap<String, Int>>()
+    private var pairs = 0
+
+    // Words kept as typed after undoing their correction: they're never corrected again
+    private val kept = HashSet<String>()
 
     // Text shortcuts: what's typed, then what it becomes
     val shortcuts = LinkedHashMap<String, String>()
@@ -21,13 +33,21 @@ class PersonalDictionary {
     var total: Long = 0
         private set
 
-    // Changes since the last save
-    var unsaved: Int = 0
+    // Goes up with every change, so cached predictions know when they're out of date
+    var version: Long = 0
         private set
+
+    // Called with each change as one line of the journal format
+    var onChange: ((String) -> Unit)? = null
 
     val wordCount: Int get() = unigrams.size
 
+    val pairCount: Int get() = pairs
+
     fun count(word: String): Int = unigrams[word.lowercase()]?.count ?: 0
+
+    // `key` already lowercase
+    fun countOfKey(key: String): Int = unigrams[key]?.count ?: 0
 
     fun entry(word: String): Entry? = unigrams[word.lowercase()]
 
@@ -36,23 +56,32 @@ class PersonalDictionary {
         word: String,
     ): Int = bigrams[previous.lowercase()]?.get(word.lowercase()) ?: 0
 
+    /** The words that followed `previous`, keyed in lowercase, or null. */
+    fun pairsAfter(previous: String): Map<String, Int>? = bigrams[previous.lowercase()]
+
+    fun isKept(word: String): Boolean = kept.contains(word.lowercase())
+
     /** Counts one use of `word`, after `previous` if it followed one in the same sentence. */
     fun learn(
         previous: String?,
         word: String,
         times: Int = 1,
     ) {
+        if (word.isEmpty() || times <= 0) return
         val key = word.lowercase()
         val e = unigrams.getOrPut(key) { Entry(word, 0) }
         e.word = word
-        e.count += times
+        e.count = addCapped(e.count, times)
         total += times
         if (previous != null) {
             val m = bigrams.getOrPut(previous.lowercase()) { HashMap() }
-            m[key] = (m[key] ?: 0) + times
+            val old = m[key]
+            if (old == null) pairs++
+            m[key] = addCapped(old ?: 0, times)
         }
-        unsaved++
+        changed("L\t${escape(previous ?: "")}\t${escape(word)}\t$times")
         if (unigrams.size > MAX_WORDS) prune()
+        if (pairs > MAX_PAIRS) prunePairs()
     }
 
     /** Takes back one use, as when a correction is undone. */
@@ -69,19 +98,31 @@ class PersonalDictionary {
             val m = bigrams[previous.lowercase()]
             val c = m?.get(key)
             if (m != null && c != null) {
-                if (c <= 1) m.remove(key) else m[key] = c - 1
+                if (c <= 1) {
+                    m.remove(key)
+                    pairs--
+                } else {
+                    m[key] = c - 1
+                }
             }
         }
-        unsaved++
+        changed("U\t${escape(previous ?: "")}\t${escape(word)}")
     }
 
-    /** Forgets a word and the pairs it's in. */
+    /** Keeps a word as typed from now on: it's never corrected. */
+    fun keep(word: String) {
+        if (word.isEmpty() || !kept.add(word.lowercase())) return
+        changed("K\t${escape(word)}")
+    }
+
+    /** Forgets a word, the pairs it's in, and that it was kept. */
     fun forget(word: String) {
         val key = word.lowercase()
         unigrams.remove(key)?.let { total -= it.count }
-        bigrams.remove(key)
-        bigrams.values.forEach { it.remove(key) }
-        unsaved++
+        bigrams.remove(key)?.let { pairs -= it.size }
+        bigrams.values.forEach { if (it.remove(key) != null) pairs-- }
+        kept.remove(key)
+        changed("F\t${escape(word)}")
     }
 
     /** Adds or changes a text shortcut. A blank `key` or `value` removes it. */
@@ -97,15 +138,17 @@ class PersonalDictionary {
         } else {
             shortcuts[k] = value
         }
-        unsaved++
+        changed("S\t${escape(key)}\t${escape(value)}\t${escape(oldKey ?: "")}")
     }
 
-    /** Clears the learned words and pairs. The shortcuts stay. */
+    /** Clears the learned words, pairs and kept words. The shortcuts stay. */
     fun clear() {
         unigrams.clear()
         bigrams.clear()
+        kept.clear()
+        pairs = 0
         total = 0
-        unsaved++
+        changed("C")
     }
 
     /** Learned words that start with `prefix`, most used first. */
@@ -113,12 +156,19 @@ class PersonalDictionary {
         prefix: String,
         max: Int,
     ): List<Entry> {
+        if (max <= 0) return emptyList()
         val p = prefix.lowercase()
-        return unigrams
-            .filter { (k, _) -> k.startsWith(p) }
-            .values
-            .sortedByDescending { it.count }
-            .take(max)
+        val range = if (p.isEmpty()) unigrams else unigrams.subMap(p, true, p + '\uffff', false)
+        // The few most used, without sorting the whole range
+        val best = ArrayList<Entry>(max + 1)
+        for (e in range.values) {
+            if (best.size == max && e.count <= best[max - 1].count) continue
+            var i = best.size
+            while (i > 0 && best[i - 1].count < e.count) i--
+            best.add(i, e)
+            if (best.size > max) best.removeAt(max)
+        }
+        return best
     }
 
     /** Words that followed `previous`, most often first, with how often. */
@@ -133,11 +183,8 @@ class PersonalDictionary {
             .map { (k, v) -> (unigrams[k]?.word ?: k) to v }
     }
 
-    fun markSaved() {
-        unsaved = 0
-    }
-
-    // Keeps the most used words and pairs when the lists grow past their limits
+    // Keeps the most used words when the list grows past its limit. The pairs after a sentence
+    // start stay, since that isn't a word.
     private fun prune() {
         val keep =
             unigrams.entries
@@ -146,43 +193,124 @@ class PersonalDictionary {
                 .map { it.key }
                 .toHashSet()
         unigrams.keys.retainAll(keep)
+        keep.add(SENTENCE_START)
         bigrams.keys.retainAll(keep)
         bigrams.values.forEach { it.keys.retainAll(keep) }
+        bigrams.values.removeAll { it.isEmpty() }
+        pairs = bigrams.values.sumOf { it.size }
         total = unigrams.values.sumOf { it.count.toLong() }
+    }
+
+    // Drops the rarest pairs when there are too many: those seen once, then twice, and so on
+    private fun prunePairs() {
+        var threshold = 1
+        while (pairs > MAX_PAIRS * 9 / 10) {
+            bigrams.values.forEach { m -> m.values.removeAll { it <= threshold } }
+            bigrams.values.removeAll { it.isEmpty() }
+            pairs = bigrams.values.sumOf { it.size }
+            threshold++
+        }
+    }
+
+    private fun changed(line: String) {
+        version++
+        onChange?.invoke(line)
+    }
+
+    /** Replays one line that [onChange] reported. Returns false if it isn't one. */
+    fun applyChange(line: String): Boolean {
+        val f = line.split('\t').map { unescape(it) }
+        when (f[0]) {
+            "L" -> {
+                if (f.size != 4) return false
+                learn(f[1].ifEmpty { null }, f[2], f[3].toIntOrNull() ?: return false)
+            }
+
+            "U" -> {
+                if (f.size != 3) return false
+                unlearn(f[1].ifEmpty { null }, f[2])
+            }
+
+            "K" -> {
+                if (f.size != 2) return false
+                keep(f[1])
+            }
+
+            "F" -> {
+                if (f.size != 2) return false
+                forget(f[1])
+            }
+
+            "S" -> {
+                if (f.size != 4) return false
+                setShortcut(f[1], f[2], f[3].ifEmpty { null })
+            }
+
+            "C" -> {
+                clear()
+            }
+
+            else -> {
+                return false
+            }
+        }
+        return true
     }
 
     /** The whole dictionary as text, the same format as the export file. */
     fun serialize(): String {
-        val sb = StringBuilder()
-        sb.append("$HEADER\n")
+        val sb = StringBuilder(unigrams.size * 16 + pairs * 20 + 64)
+        sb.append(HEADER).append('\n')
         unigrams.values.sortedByDescending { it.count }.forEach {
-            sb.append("w\t${escape(it.word)}\t${it.count}\n")
+            sb
+                .append("w\t")
+                .append(escape(it.word))
+                .append('\t')
+                .append(it.count)
+                .append('\n')
         }
         bigrams.forEach { (prev, m) ->
             m.forEach { (w, c) ->
-                sb.append("p\t${escape(prev)}\t${escape(w)}\t$c\n")
+                sb
+                    .append("p\t")
+                    .append(escape(prev))
+                    .append('\t')
+                    .append(escape(w))
+                    .append('\t')
+                    .append(c)
+                    .append('\n')
             }
         }
+        kept.sorted().forEach { sb.append("k\t").append(escape(it)).append('\n') }
         shortcuts.forEach { (k, v) ->
-            sb.append("s\t${escape(k)}\t${escape(v)}\n")
+            sb
+                .append("s\t")
+                .append(escape(k))
+                .append('\t')
+                .append(escape(v))
+                .append('\n')
         }
         return sb.toString()
     }
 
     /**
      * Adds what `text` holds, in the format of `serialize`. With `merge`, counts add to the ones
-     * here, as when importing. Returns the number of words read, or -1 if it isn't such a file.
+     * here, as when importing. Counts are kept between 1 and [MAX_COUNT], and anything past the
+     * limits is dropped, least used first. Returns the number of words read, or -1 if it isn't
+     * such a file. Reports no change: the caller saves the whole dictionary after.
      */
     fun load(
         text: String,
         merge: Boolean,
     ): Int {
-        val lines = text.lineSequence().iterator()
+        val lines = text.removePrefix("\uFEFF").lineSequence().iterator()
         if (!lines.hasNext() || !lines.next().startsWith(HEADER_START)) return -1
         if (!merge) {
             unigrams.clear()
             bigrams.clear()
+            kept.clear()
             shortcuts.clear()
+            pairs = 0
             total = 0
         }
         var words = 0
@@ -194,38 +322,57 @@ class PersonalDictionary {
                     val w = unescape(f[1])
                     if (w.isEmpty() || c <= 0) continue
                     val e = unigrams.getOrPut(w.lowercase()) { Entry(w, 0) }
-                    e.count += c
-                    total += c
+                    val add = c.coerceAtMost(MAX_COUNT)
+                    e.count = addCapped(e.count, add)
+                    total += add
                     words++
                 }
 
                 f.size == 4 && f[0] == "p" -> {
                     val c = f[3].toIntOrNull() ?: continue
-                    val m = bigrams.getOrPut(unescape(f[1]).lowercase()) { HashMap() }
+                    val prev = unescape(f[1]).lowercase()
                     val k = unescape(f[2]).lowercase()
-                    m[k] = (m[k] ?: 0) + c
+                    if (prev.isEmpty() || k.isEmpty() || c <= 0) continue
+                    val m = bigrams.getOrPut(prev) { HashMap() }
+                    val old = m[k]
+                    if (old == null) pairs++
+                    m[k] = addCapped(old ?: 0, c.coerceAtMost(MAX_COUNT))
+                }
+
+                f.size == 2 && f[0] == "k" -> {
+                    val k = unescape(f[1]).lowercase()
+                    if (k.isNotEmpty()) kept.add(k)
                 }
 
                 f.size == 3 && f[0] == "s" -> {
-                    val k = unescape(f[1])
+                    val k = unescape(f[1]).trim()
                     if (k.isNotEmpty()) shortcuts[k.lowercase()] = unescape(f[2])
                 }
             }
         }
         if (unigrams.size > MAX_WORDS) prune()
-        // Loading the saved file needs no save; an import merged into it does
-        unsaved = if (merge) 1 else 0
+        if (pairs > MAX_PAIRS) prunePairs()
+        version++
         return words
     }
 
     companion object {
         const val MAX_WORDS = 20000
+        const val MAX_PAIRS = 100000
+        const val MAX_COUNT = 1000000
+        const val SENTENCE_START = "\u0002"
         private const val HEADER_START = "# Thumbkey learned words"
         private const val HEADER = "$HEADER_START v1"
+
+        private fun addCapped(
+            a: Int,
+            b: Int,
+        ): Int = (a.toLong() + b).coerceAtMost(MAX_COUNT.toLong()).toInt()
 
         private fun escape(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
 
         private fun unescape(s: String): String {
+            if (s.indexOf('\\') < 0) return s
             val sb = StringBuilder(s.length)
             var i = 0
             while (i < s.length) {

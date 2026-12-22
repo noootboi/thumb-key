@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -54,7 +55,8 @@ fun SuggestionBar(
     modifier: Modifier = Modifier,
 ) {
     val wanted = if (fontSp == PredictionSettings.AUTO_FONT) (height.value * 0.5f).coerceIn(14f, 20f) else fontSp.toFloat()
-    val measurer = rememberTextMeasurer()
+    // Big enough to hold every word of the last few key presses, so most are measured once
+    val measurer = rememberTextMeasurer(cacheSize = 32)
     val density = LocalDensity.current
     val base = LocalTextStyle.current
     BoxWithConstraints(
@@ -109,8 +111,13 @@ fun SuggestionBar(
                     modifier =
                         m
                             .fillMaxHeight()
-                            .semantics { role = Role.Button }
-                            .pointerInput(s) {
+                            .semantics {
+                                role = Role.Button
+                                onClick {
+                                    onPick(s)
+                                    true
+                                }
+                            }.pointerInput(s) {
                                 detectTapGestures(
                                     onTap = { onPick(s) },
                                     onLongPress = { if (canForget(s)) onForget(s) },

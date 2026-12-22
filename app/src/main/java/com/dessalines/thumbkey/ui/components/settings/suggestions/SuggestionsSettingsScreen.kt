@@ -117,7 +117,7 @@ fun SuggestionsSettingsScreen(navController: NavController) {
 
     fun changed() {
         version++
-        PredictionStore.saveIfNeeded(ctx)
+        PredictionStore.flush()
     }
 
     var showClearDialog by remember { mutableStateOf(false) }
@@ -160,7 +160,9 @@ fun SuggestionsSettingsScreen(navController: NavController) {
                         Toast.makeText(ctx, importFailedMsg, Toast.LENGTH_LONG).show()
                     } else {
                         Toast.makeText(ctx, importedTemplate.format(words), Toast.LENGTH_SHORT).show()
-                        changed()
+                        // An import doesn't go through the journal: save everything once
+                        PredictionStore.saveAll()
+                        version++
                     }
                 }
             }

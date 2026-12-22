@@ -355,6 +355,18 @@ fun performKeyAction(
     onKeyEvent: (action: KeyAction) -> Unit,
     onSketchAction: (action: KeyAction.Sketch) -> Unit = {},
 ) {
+    // Any other change to the text ends the chance to undo an autocorrect with backspace
+    if (action !is KeyAction.CommitText &&
+        action !is KeyAction.DeleteKeyAction &&
+        action !is KeyAction.DeleteViaTextManipulation &&
+        action !is KeyAction.ToggleShiftMode &&
+        action !is KeyAction.ToggleNumericMode &&
+        action !is KeyAction.ShiftAndCapsLock &&
+        action != KeyAction.ToggleCapsLock &&
+        action != KeyAction.IMECompleteAction
+    ) {
+        ime.predictions.invalidate()
+    }
     when (action) {
         is KeyAction.CommitText -> {
             val text = action.text
@@ -1315,12 +1327,16 @@ fun performKeyAction(
             // so its best to only check the none case
             when (val imeAction = getImeActionCode(ime)) {
                 IME_ACTION_CUSTOM_LABEL -> {
+                    // The word before a send or search is learned, but sent as typed
+                    ime.predictions.beforeCommit(" ", correct = false)
                     ime.currentInputConnection.performEditorAction(ime.currentInputEditorInfo.actionId)
                 }
 
                 EditorInfo.IME_ACTION_NONE,
                 EditorInfo.IME_ACTION_UNSPECIFIED,
                 -> {
+                    // A new line corrects and learns the word before it, like a space
+                    ime.predictions.beforeCommit("\n")
                     val ev =
                         KeyEvent(
                             KeyEvent.ACTION_DOWN,
@@ -1331,6 +1347,7 @@ fun performKeyAction(
                 }
 
                 else -> {
+                    ime.predictions.beforeCommit(" ", correct = false)
                     ime.currentInputConnection.performEditorAction(imeAction)
                 }
             }

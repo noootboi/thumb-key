@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -363,9 +364,11 @@ fun KeyboardScreen(
     val renderKeyboardContent = @Composable { effectiveKeyWidth: Float, effectiveKeyHeight: Float, isFloating: Boolean ->
         val effectiveLegendWidth = effectiveKeyWidth.toInt()
         val effectiveLegendHeight = effectiveKeyHeight.toInt()
-        // The emoji, clipboard and sketch screens grow by the number row's height, so the
-        // keyboard keeps its height when switching to them
-        val numberRowExtra = if (numberRowOn) Dp(effectiveKeyHeight * NumberRow.HEIGHT) else 0.dp
+        // The emoji, clipboard and sketch screens grow by the number row's and the suggestion
+        // row's height, so the keyboard keeps its height when switching to them
+        val numberRowExtra =
+            (if (numberRowOn) Dp(effectiveKeyHeight * NumberRow.HEIGHT) else 0.dp) +
+                (if (ctx.predictions.barVisible) ctx.predictions.barHeightDp.dp else 0.dp)
         val cornerRadius = (keyRadius / 100.0f) * ((effectiveKeyWidth + effectiveKeyHeight) / 4.0f)
         val safeInsetsAndPushupModifier =
             if (isFloating) {
@@ -1374,12 +1377,14 @@ fun KeyboardScreen(
                         )
                     }
                     val barAbove = barOutside && (showAutofill || showSuggestions)
+                    // Centred over both halves in the dual position
+                    val barBias = if (dualPosition) 0f else (alignment as? BiasAlignment)?.horizontalBias ?: -1f
                     if (barAbove && !secondHalf) {
                         // Drawn once, over the whole width; the other half of a split keyboard
                         // only leaves room for it
                         drawBar(
                             Modifier
-                                .align(BiasAlignment((alignment as? BiasAlignment)?.horizontalBias ?: -1f, -1f))
+                                .align(BiasAlignment(barBias, -1f))
                                 .stretchedWidth(barWidth, barStretch),
                         )
                     }
@@ -1410,7 +1415,15 @@ fun KeyboardScreen(
                                 .then(if (numberRowAcross) Modifier.padding(top = numberRowHeight.dp) else Modifier)
                                 .captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled),
                     ) {
-                        if (!barOutside) drawBar(Modifier.width(barWidth))
+                        if (!barOutside) {
+                            // The second half of the dual position only leaves room: one row
+                            // of suggestions, and one place for the password manager's chips
+                            if (secondHalf && (showAutofill || showSuggestions)) {
+                                Spacer(Modifier.height(barHeight))
+                            } else {
+                                drawBar(Modifier.width(barWidth))
+                            }
+                        }
                         // The number row above the keys, switched on in Look and feel; its ten
                         // keys share the keyboard's width and are shorter than the others
                         val numbersHere = numberRowOn && !numberRowAcross

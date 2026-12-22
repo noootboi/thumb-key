@@ -73,6 +73,7 @@ class PredictionSettings(
         const val AUTO_FONT = 0
         const val MIN_FONT = 10
         const val MAX_FONT = 28
+
         // The one count of earlier versions
         private const val KEY_BAR_COUNT = "bar_count"
         private const val KEY_BAR_COUNT_NORMAL = "bar_count_normal"
