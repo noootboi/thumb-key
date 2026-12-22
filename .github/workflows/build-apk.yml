@@ -82,15 +82,10 @@ jobs:
           [ -f lint-log.txt ] && files="$files lint-log.txt"
           [ -f permissions.txt ] && files="$files permissions.txt"
           [ -f unit-test-log.txt ] && files="$files unit-test-log.txt"
-          personal=$(ls app/build/outputs/apk/personal/*.apk 2>/dev/null | head -n 1 || true)
-          if [ -n "$personal" ]; then
-            cp "$personal" thumbkey-fork.apk
-            files="$files thumbkey-fork.apk"
-          fi
-          apk=$(ls app/build/outputs/apk/debug/*.apk 2>/dev/null | head -n 1 || true)
-          if [ -n "$apk" ]; then
-            cp "$apk" thumbkey-fork-debug.apk
-            files="$files thumbkey-fork-debug.apk"
+          # No APKs here: an updater like Obtainium can see this pre-release, and must only ever be
+          # offered the one APK of each numbered release. The test APKs travel between jobs as
+          # workflow artifacts instead.
+          if ls app/build/outputs/apk/debug/*.apk >/dev/null 2>&1; then
             result="succeeded"
           else
             result="failed"
@@ -100,7 +95,7 @@ jobs:
             --prerelease \
             --target "$GITHUB_SHA" \
             --title "Fork build ($result)" \
-            --notes "Build of ${GITHUB_SHA::7}: $result. thumbkey-fork.apk is the one to install; thumbkey-fork-debug.apk is the debuggable build the emulator test uses."
+            --notes "Build of ${GITHUB_SHA::7}: $result. Logs only; install the newest numbered release."
 
       # The upstream code this fork is built on, for comparison in the emulator test. It never
       # changes, so it's built once and kept
