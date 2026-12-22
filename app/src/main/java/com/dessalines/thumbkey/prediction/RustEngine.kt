@@ -26,6 +26,16 @@ class RustEngine private constructor(
 
     private var modelSet = false
 
+    /** Called once, on the main thread, if the Rust side panics or loses the learned words. */
+    var onBroken: (() -> Unit)? = null
+    private var broken = false
+
+    private fun fail() {
+        if (broken) return
+        broken = true
+        onBroken?.invoke()
+    }
+
     override val hasModel: Boolean get() = modelSet
 
     // A handle to a model read on a background thread, or null
@@ -37,15 +47,25 @@ class RustEngine private constructor(
     }
 
     /** Replaces the Rust copy of the learned words with `text`, in the saved format. */
-    fun loadPersonal(text: String): Int = nativeLoadPersonal(handle, text)
+    fun loadPersonal(text: String): Int = nativeLoadPersonal(handle, text).also { if (it < 0) fail() }
 
-    /** Applies one change line, as PersonalDictionary reports them. */
-    fun applyChange(line: String): Boolean = nativeApplyChange(handle, line)
+    /**
+     * Applies one change line, as PersonalDictionary reports them. A line the Rust copy doesn't
+     * take means the copies differ, so it takes the whole dictionary again.
+     */
+    fun applyChange(line: String) {
+        if (!nativeApplyChange(handle, line)) loadPersonal(personal.serialize())
+    }
 
     override fun suggest(
         ctx: TextContext,
         max: Int,
-    ): List<Suggestion> = decode(nativeSuggest(handle, encode(ctx), max))
+    ): List<Suggestion> {
+        val list = decode(nativeSuggest(handle, encode(ctx), max))
+        // Asked on each fill of the bar, so a panic in any call is noticed by the next key press
+        if (nativeBroken()) fail()
+        return list
+    }
 
     override fun correctionFor(ctx: TextContext): String? = nativeCorrection(handle, encode(ctx))
 
@@ -97,7 +117,9 @@ class RustEngine private constructor(
             if (!loaded) return null
             val h = nativeCreate(words, apostrophes, usToAu)
             if (h == 0L) return null
-            return RustEngine(h, personal).also { it.loadPersonal(personal.serialize()) }
+            // The handle is kept for the life of the process, like the Kotlin engine
+            val e = RustEngine(h, personal)
+            return if (e.loadPersonal(personal.serialize()) >= 0 && !nativeBroken()) e else null
         }
 
         private fun encode(ctx: TextContext): String =
@@ -115,8 +137,9 @@ class RustEngine private constructor(
 
         private fun decode(s: String?): List<Suggestion> {
             if (s.isNullOrEmpty()) return emptyList()
-            return s.split(ITEM).map { item ->
+            return s.split(ITEM).mapNotNull { item ->
                 val f = item.split(FIELD, limit = 3)
+                if (f.size < 3) return@mapNotNull null
                 val kind =
                     when (f[0]) {
                         "E" -> SuggestionKind.ENDING
@@ -184,6 +207,8 @@ class RustEngine private constructor(
             handle: Long,
             word: String,
         ): String?
+
+        @JvmStatic private external fun nativeBroken(): Boolean
 
         @JvmStatic private external fun nativeIsLearned(
             handle: Long,

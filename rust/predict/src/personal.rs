@@ -198,7 +198,7 @@ impl PersonalDictionary {
         let p = lower(prefix);
         let mut best: Vec<&Entry> = Vec::with_capacity(max + 1);
         let mut end = p.clone();
-        end.push('\u{ffff}');
+        end.push(char::MAX);
         let range: Box<dyn Iterator<Item = &Entry>> = if p.is_empty() {
             Box::new(self.unigrams.values())
         } else {

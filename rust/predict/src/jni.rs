@@ -13,7 +13,11 @@ use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+
+// Set once any call panics: the engine may be half-changed, so Kotlin switches to its own engine
+static BROKEN: AtomicBool = AtomicBool::new(false);
 
 type Handle = Mutex<Engine>;
 
@@ -48,7 +52,9 @@ fn encode(v: &[Suggestion]) -> String {
                 Kind::Word => "W",
                 Kind::Shortcut => "S",
             };
-            format!("{k}\u{1f}{}\u{1f}{}", if s.auto_correct { "1" } else { "0" }, s.text)
+            // A shortcut's text is free text: the two separators in it become spaces
+            let text = s.text.replace(['\u{1e}', '\u{1f}'], " ");
+            format!("{k}\u{1f}{}\u{1f}{}", if s.auto_correct { "1" } else { "0" }, text)
         })
         .collect::<Vec<_>>()
         .join("\u{1e}")
@@ -62,7 +68,22 @@ fn with<T>(h: jlong, fallback: T, f: impl FnOnce(&mut Engine) -> T) -> T {
         f(&mut g)
     })) {
         Ok(v) => v,
-        Err(_) => fallback,
+        Err(_) => {
+            BROKEN.store(true, Ordering::Relaxed);
+            fallback
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_nativeBroken<'l>(
+    _: JNIEnv<'l>,
+    _: JClass<'l>,
+) -> jboolean {
+    if BROKEN.load(Ordering::Relaxed) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
     }
 }
 
@@ -83,13 +104,6 @@ pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_native
     }) {
         Ok(e) => Box::into_raw(Box::new(Mutex::new(e))) as jlong,
         Err(_) => 0,
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_nativeDestroy(_: JNIEnv, _: JClass, h: jlong) {
-    if h != 0 {
-        drop(unsafe { Box::from_raw(h as *mut Handle) });
     }
 }
 

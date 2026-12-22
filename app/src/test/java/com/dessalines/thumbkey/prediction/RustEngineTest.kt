@@ -54,6 +54,7 @@ class RustEngineTest {
                 "the americans visited on sundays. dont forget the students' books, color organize",
                 "My iPhnoe died so i'm using my laptop. e.g. Mr. Smith, so do I. Then addr a1 sig",
                 "I\u2019ll be onsite from 7am, the electricans need acess to the switchboard befor lunch",
+                "Say hb\uD83C\uDF82 to the caf crew, na\u00efve r\u00e9sum\u00e9 \uD835\uDCEF\uD835\uDCEA\uD835\uDCF7 words",
             )
         val out = ArrayList<String>()
         sentences.forEach { s -> for (i in 1..s.length) out.add(s.substring(0, i)) }
@@ -102,6 +103,10 @@ class RustEngineTest {
             p.keep("teh2")
             p.setShortcut("addr", "1 Main St\nSydney")
             p.setShortcut("a1", "first")
+            // Text outside the BMP counts as two characters when the keyboard deletes it
+            p.setShortcut("hb\uD83C\uDF82", "happy birthday")
+            p.learn(null, "caf\u00e9", 4)
+            p.learn(null, "\uD835\uDCEF\uD835\uDCEA\uD835\uDCF7", 4)
             p.learn("the", "project", 2)
             p.forget("jayf")
         }
@@ -125,6 +130,19 @@ class RustEngineTest {
         }
         assertEquals(first.joinToString("\n"), 0, mismatches)
         assertTrue(qs.size > 1000)
+    }
+
+    @Test fun emojiShortcutReplacesWholeKey() {
+        val p = PersonalDictionary()
+        val r = rust(p) ?: return assumeTrue(false)
+        p.setShortcut("hb\uD83C\uDF82", "happy birthday")
+        r.loadPersonal(p.serialize())
+        // The count is in UTF-16 units, as deleteSurroundingText takes it
+        assertEquals("happy birthday" to 4, r.shortcutAt(TextContext.parse("say hb\uD83C\uDF82", true)))
+        assertEquals(
+            Assets.engine(p).shortcutAt(TextContext.parse("say hb\uD83C\uDF82", true)),
+            r.shortcutAt(TextContext.parse("say hb\uD83C\uDF82", true)),
+        )
     }
 
     @Test fun importReplacesTheRustCopy() {

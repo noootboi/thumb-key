@@ -37,10 +37,12 @@ pub fn lower(s: &str) -> String {
 
 /// Kotlin's `String.length`, for text in the Basic Multilingual Plane.
 pub fn len(s: &str) -> usize {
+    // Kotlin's String.length: UTF-16 units, so a letter outside the BMP counts as two, as it does
+    // when the keyboard deletes text before the cursor
     if s.is_ascii() {
         s.len()
     } else {
-        s.chars().count()
+        s.encode_utf16().count()
     }
 }
 

@@ -91,14 +91,18 @@ object PredictionStore {
                         PersonalDictionary()
                     }
                 // The Rust engine where the phone has its library, the Kotlin one otherwise
-                val rust = if (BuildConfig.RUST_ENGINE) RustEngine.create(words, apostrophes, usToAu, personal) else null
-                val e: PredictionCore =
-                    rust ?: PredictionEngine(
-                        WordDictionary.load(String(words, Charsets.UTF_8).reader().buffered()),
-                        personal,
-                        PredictionEngine.readPairs(String(apostrophes, Charsets.UTF_8)),
-                        PredictionEngine.readPairs(String(usToAu, Charsets.UTF_8)),
-                    )
+                val rust =
+                    if (BuildConfig.RUST_ENGINE) {
+                        try {
+                            RustEngine.create(words, apostrophes, usToAu, personal)
+                        } catch (ex: Throwable) {
+                            Log.e(TAG, "The Rust engine didn't start", ex)
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                val e: PredictionCore = rust ?: kotlinEngine(words, apostrophes, usToAu, personal)
                 EngineTiming.engine = if (rust != null) "Rust" else "Kotlin"
                 Log.i(TAG, "Prediction engine: ${EngineTiming.engine}")
                 main.post {
@@ -106,6 +110,7 @@ object PredictionStore {
                         rust?.applyChange(line)
                         worker.execute { record(line) }
                     }
+                    rust?.onBroken = { fallBackToKotlin(app, personal) }
                     engine = e
                     loading = false
                     configure(app, e, PredictionSettings(app))
@@ -119,6 +124,47 @@ object PredictionStore {
                     loading = false
                     waiting.clear()
                 }
+            }
+        }
+    }
+
+    private fun kotlinEngine(
+        words: ByteArray,
+        apostrophes: ByteArray,
+        usToAu: ByteArray,
+        personal: PersonalDictionary,
+    ) = PredictionEngine(
+        WordDictionary.load(String(words, Charsets.UTF_8).reader().buffered()),
+        personal,
+        PredictionEngine.readPairs(String(apostrophes, Charsets.UTF_8)),
+        PredictionEngine.readPairs(String(usToAu, Charsets.UTF_8)),
+    )
+
+    // On the main thread, if the Rust engine fails: the Kotlin engine takes over with the same
+    // learned words, which were always the Kotlin ones, so nothing is lost
+    private fun fallBackToKotlin(
+        app: Context,
+        personal: PersonalDictionary,
+    ) {
+        Log.e(TAG, "The Rust engine failed; switching to the Kotlin one")
+        personal.onChange = { line -> worker.execute { record(line) } }
+        worker.execute {
+            try {
+                val assets = app.assets
+                val e =
+                    kotlinEngine(
+                        assets.open("$ASSETS/words_en_au.txt").use { it.readBytes() },
+                        assets.open("$ASSETS/auto_replace.txt").use { it.readBytes() },
+                        assets.open("$ASSETS/us_to_au.txt").use { it.readBytes() },
+                        personal,
+                    )
+                main.post {
+                    engine = e
+                    EngineTiming.engine = "Kotlin"
+                    configure(app, e, PredictionSettings(app))
+                }
+            } catch (ex: Throwable) {
+                Log.e(TAG, "Couldn't load the Kotlin engine", ex)
             }
         }
     }
