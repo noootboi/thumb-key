@@ -404,6 +404,7 @@ fun performKeyAction(
         is KeyAction.DeleteKeyAction -> {
             // Right after an autocorrect, backspace puts back the word as typed
             if (!ime.predictions.undoCorrection()) {
+                ime.predictions.textEdited()
                 val ev = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)
                 keyboardSettings.textProcessor?.handleKeyEvent(ime, ev)
                     ?: sendDownUpKeyEvent(ime.currentInputConnection, ev)
@@ -424,6 +425,7 @@ fun performKeyAction(
         is KeyAction.DeleteViaTextManipulation -> {
             // Right after an autocorrect, backspace puts back the word as typed
             if (ime.predictions.undoCorrection()) return
+            ime.predictions.textEdited()
             val ic = ime.currentInputConnection
             val editorInfo = ime.currentInputEditorInfo
             val inputType = editorInfo?.inputType ?: 0
@@ -1335,8 +1337,10 @@ fun performKeyAction(
                 EditorInfo.IME_ACTION_NONE,
                 EditorInfo.IME_ACTION_UNSPECIFIED,
                 -> {
-                    // A new line corrects and learns the word before it, like a space
-                    ime.predictions.beforeCommit("\n")
+                    // A new line corrects and learns the word before it, like a space. In a
+                    // one-line box, where Enter usually sends, the word is only learned
+                    val multiLine = (ime.currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+                    ime.predictions.beforeCommit("\n", correct = multiLine)
                     val ev =
                         KeyEvent(
                             KeyEvent.ACTION_DOWN,

@@ -3,6 +3,7 @@ package com.dessalines.thumbkey.prediction
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.AtomicFile
 import android.util.Log
 import com.dessalines.thumbkey.utils.TAG
 import java.io.File
@@ -14,9 +15,11 @@ import java.io.Writer
  * loads only while AI mode is on.
  *
  * The engine is only used on the main thread. Saving never runs there: each change to the learned
- * words goes to the background thread as one short line, which it applies to its own copy and
- * appends to a journal. Now and then that thread writes its copy out in full and empties the
- * journal. Nothing runs while the keyboard is idle.
+ * words goes to the background thread as one short line, appended to a journal. Now and then that
+ * thread rebuilds the dictionary from the saved copy and the journal, writes it out whole and
+ * starts a new journal. Each saved copy has a generation number, and a journal only counts with
+ * the copy of its own generation, so a journal is never applied twice, even if the phone dies in
+ * the middle of a save. Nothing runs while the keyboard is idle.
  */
 object PredictionStore {
     private val worker =
@@ -43,16 +46,19 @@ object PredictionStore {
     // The file earlier versions kept in the app's files folder
     private const val OLD_FILE = "learned_words.txt"
 
-    // Writes the whole copy out after this many changes, or when the journal grows this big
+    // Writes everything out after this many changes, or when the journal grows this big
     private const val COMPACT_CHANGES = 500
     private const val COMPACT_BYTES = 256 * 1024
 
     // Only the background thread touches these
-    private var replica: PersonalDictionary? = null
     private var journal: Writer? = null
     private var journalChanges = 0
     private var journalBytes = 0L
+    private var generation = 0L
     private var dir: File? = null
+
+    // False when the saved words couldn't be read: nothing is written over them then
+    private var savingAllowed = true
 
     /** Loads the engine if needed, then runs `onReady` on the main thread. */
     fun ensureLoaded(
@@ -74,14 +80,15 @@ object PredictionStore {
                 val dict = assets.open("$ASSETS/words_en_au.txt").bufferedReader().use { WordDictionary.load(it) }
                 val apostrophes = PredictionEngine.readPairs(assets.open("$ASSETS/auto_replace.txt").bufferedReader().use { it.readText() })
                 val usToAu = PredictionEngine.readPairs(assets.open("$ASSETS/us_to_au.txt").bufferedReader().use { it.readText() })
-                val folder = File(app.filesDir, DIR).apply { mkdirs() }
-                dir = folder
-                val personal = readLearned(app.filesDir, folder)
-                // The saving thread's own copy, built from what was just read
-                val copy = PersonalDictionary()
-                copy.load(personal.serialize(), merge = false)
-                replica = copy
-                compact()
+                val personal =
+                    try {
+                        readLearned(app.filesDir)
+                    } catch (ex: Throwable) {
+                        // The words can't be read; typing still works, but nothing overwrites them
+                        Log.e(TAG, "Couldn't read the learned words", ex)
+                        savingAllowed = false
+                        PersonalDictionary()
+                    }
                 val e = PredictionEngine(dict, personal, apostrophes, usToAu)
                 main.post {
                     personal.onChange = { line -> worker.execute { record(line) } }
@@ -102,36 +109,86 @@ object PredictionStore {
         }
     }
 
-    // Reads the saved words and replays the journal after them. Moves the file earlier versions
-    // kept into the folder.
-    private fun readLearned(
-        filesDir: File,
-        folder: File,
-    ): PersonalDictionary {
-        val personal = PersonalDictionary()
+    // On the background thread: reads the saved copy and the journal of the same generation.
+    // Moves the file earlier versions kept into the folder.
+    private fun readLearned(filesDir: File): PersonalDictionary {
+        val folder = File(filesDir, DIR).apply { mkdirs() }
+        dir = folder
         val snapshot = File(folder, SNAPSHOT)
         val old = File(filesDir, OLD_FILE)
         if (!snapshot.exists() && old.exists()) {
-            if (!old.renameTo(snapshot)) old.copyTo(snapshot, overwrite = true).also { old.delete() }
+            if (!old.renameTo(snapshot)) {
+                old.copyTo(snapshot, overwrite = true)
+                old.delete()
+            }
         }
         File(filesDir, "$OLD_FILE.tmp").delete()
-        if (snapshot.exists()) personal.load(snapshot.readText(), merge = false)
+        val personal = readCopy(folder)
+        // Keeps appending to the journal that's there
         val j = File(folder, JOURNAL)
-        if (j.exists()) {
-            j.forEachLine { line -> if (line.isNotEmpty()) personal.applyChange(line) }
+        if (j.exists() && journalGeneration(j) == generation) {
+            journalBytes = j.length()
+            journalChanges = (journalBytes / 24).toInt()
+        } else {
+            startJournal(folder)
+        }
+        return personal
+    }
+
+    // The saved copy with its journal replayed, and the copy's generation in `generation`
+    private fun readCopy(folder: File): PersonalDictionary {
+        val personal = PersonalDictionary()
+        val snapshot = AtomicFile(File(folder, SNAPSHOT))
+        if (snapshot.baseFile.exists()) {
+            val text = String(snapshot.readFully(), Charsets.UTF_8)
+            if (personal.load(text, merge = false) < 0) {
+                // Unreadable: kept aside, never overwritten
+                snapshot.baseFile.renameTo(File(folder, "$SNAPSHOT.corrupt"))
+                Log.e(TAG, "The learned words file was unreadable; kept as $SNAPSHOT.corrupt")
+                generation = 0
+            } else {
+                generation = PersonalDictionary.generationOf(text)
+            }
+        } else {
+            generation = 0
+        }
+        val j = File(folder, JOURNAL)
+        if (j.exists() && journalGeneration(j) == generation) {
+            j.useLines { lines -> lines.drop(1).forEach { if (it.isNotEmpty()) personal.applyChange(it) } }
         }
         personal.onChange = null
         return personal
     }
 
-    // On the background thread: applies one change to the copy and appends it to the journal
+    // The generation a journal's first line names, or -1
+    private fun journalGeneration(j: File): Long {
+        val first = j.bufferedReader().use { it.readLine() } ?: return -1
+        return if (first.startsWith("G\t")) first.substring(2).trim().toLongOrNull() ?: -1 else -1
+    }
+
+    // On the background thread: an empty journal for the current generation
+    private fun startJournal(folder: File) {
+        journal?.close()
+        journal = null
+        File(folder, JOURNAL).writeText("G\t$generation\n")
+        journalChanges = 0
+        journalBytes = 0
+    }
+
+    // On the background thread: appends one change to the journal
     private fun record(line: String) {
-        val copy = replica ?: return
+        if (!savingAllowed) return
+        val folder = dir ?: return
         try {
-            copy.applyChange(line)
-            val w = journal ?: File(dir, JOURNAL).let { java.io.FileWriter(it, true).buffered() }.also { journal = it }
+            val w =
+                journal ?: java.io
+                    .FileWriter(File(folder, JOURNAL), true)
+                    .buffered()
+                    .also { journal = it }
             w.write(line)
             w.write("\n")
+            // One small write per word, so a closed app loses nothing
+            w.flush()
             journalChanges++
             journalBytes += line.length + 1
             if (journalChanges >= COMPACT_CHANGES || journalBytes >= COMPACT_BYTES) compact()
@@ -140,25 +197,38 @@ object PredictionStore {
         }
     }
 
-    // On the background thread: writes the copy out in full and empties the journal
+    // On the background thread: rebuilds the dictionary from the copy and the journal, writes it
+    // out as the next generation, then starts a new journal
     private fun compact() {
-        val copy = replica ?: return
         val folder = dir ?: return
         try {
             journal?.close()
             journal = null
-            val tmp = File(folder, "$SNAPSHOT.tmp")
-            tmp.writeText(copy.serialize())
-            if (!tmp.renameTo(File(folder, SNAPSHOT))) {
-                Log.e(TAG, "Couldn't save the learned words")
-                return
-            }
-            File(folder, JOURNAL).delete()
-            journalChanges = 0
-            journalBytes = 0
+            val whole = readCopy(folder)
+            writeCopy(folder, whole.serialize(generation + 1))
         } catch (ex: Throwable) {
             Log.e(TAG, "Couldn't save the learned words", ex)
         }
+    }
+
+    // On the background thread: writes a saved copy, synced to the disk before it replaces the
+    // old one, and starts its journal
+    private fun writeCopy(
+        folder: File,
+        text: String,
+    ) {
+        val file = AtomicFile(File(folder, SNAPSHOT))
+        val out = file.startWrite()
+        try {
+            out.write(text.toByteArray(Charsets.UTF_8))
+            file.finishWrite(out)
+        } catch (ex: Throwable) {
+            file.failWrite(out)
+            throw ex
+        }
+        generation = PersonalDictionary.generationOf(text)
+        // The old journal names the old generation, so even if this stops here it's never replayed
+        startJournal(folder)
     }
 
     /** Applies the settings: the spelling, and loads or drops the AI model. */
@@ -194,19 +264,8 @@ object PredictionStore {
         }
     }
 
-    /**
-     * Makes sure the changes so far reach the disk, as when the keyboard closes. Only the few
-     * lines since the last time are written.
-     */
-    fun flush() {
-        worker.execute {
-            try {
-                journal?.flush()
-            } catch (ex: Throwable) {
-                Log.e(TAG, "Couldn't save the learned words", ex)
-            }
-        }
-    }
+    /** Nothing to do: each change reaches the disk as it's made. Kept for the callers. */
+    fun flush() {}
 
     /**
      * Saves the whole dictionary as it is now, after a change that didn't go through the journal,
@@ -214,12 +273,19 @@ object PredictionStore {
      */
     fun saveAll() {
         val e = engine ?: return
+        if (!savingAllowed) return
         val text = e.personal.serialize()
         worker.execute {
-            val copy = PersonalDictionary()
-            copy.load(text, merge = false)
-            replica = copy
-            compact()
+            val folder = dir ?: return@execute
+            try {
+                journal?.close()
+                journal = null
+                val copy = PersonalDictionary()
+                copy.load(text, merge = false)
+                writeCopy(folder, copy.serialize(generation + 1))
+            } catch (ex: Throwable) {
+                Log.e(TAG, "Couldn't save the learned words", ex)
+            }
         }
     }
 }

@@ -21,8 +21,16 @@ OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
 
 
-def adb(*args, check=False, binary=False):
-    r = subprocess.run(["adb", *args], capture_output=True)
+def adb(*args, check=False, binary=False, timeout=180):
+    # A command that hangs, as on an emulator that stopped answering, fails instead of
+    # holding up the whole test
+    try:
+        r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"adb {args[:2]} timed out", flush=True)
+        if check:
+            raise
+        return b"" if binary else ""
     if check and r.returncode != 0:
         raise RuntimeError(f"adb {args}: {r.stderr.decode(errors='replace')}")
     return r.stdout if binary else r.stdout.decode(errors="replace")

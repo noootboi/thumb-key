@@ -154,8 +154,8 @@ class PredictionController(
         selStart: Int,
         selEnd: Int,
     ) {
-        if (!active || !ime.isInputViewShown) return
         invalidateContext()
+        if (!active || !ime.isInputViewShown) return
         if (selStart != selEnd) {
             // A selection: nothing to suggest, and a backspace deletes it rather than undoing
             lastCorrection = null
@@ -166,6 +166,11 @@ class PredictionController(
         // Moves that come together, like a correction's delete and type, fill the bar once
         handler.removeCallbacks(refreshTask)
         handler.post(refreshTask)
+    }
+
+    /** Called when the keyboard changes the text itself, as with a backspace. */
+    fun textEdited() {
+        invalidateContext()
     }
 
     /** Called before any key action that changes the text other than typing and backspace. */
@@ -179,11 +184,14 @@ class PredictionController(
         cachedContext = null
     }
 
+    // A layout that builds characters as they're typed, like Hangul, switched to in this field
+    private fun composing() = ime.currentKeyboardDefinition?.settings?.textProcessor != null
+
     /** Fills the bar for the text before the cursor. */
     fun refresh() {
         handler.removeCallbacks(refreshTask)
         val e = PredictionStore.engine
-        if (!active || e == null || ime.isInputRedirected) {
+        if (!active || e == null || ime.isInputRedirected || composing()) {
             suggestions = emptyList()
             return
         }
@@ -206,10 +214,12 @@ class PredictionController(
         text: String,
         correct: Boolean = true,
     ) {
-        if (!active || ime.isInputRedirected || text.isEmpty()) return
+        if (!active || ime.isInputRedirected || text.isEmpty() || composing()) return
         val e = PredictionStore.engine ?: return
         if (text[0] !in SEPARATORS) {
+            // A letter: the text read for the bar is out of date until the app reports the move
             lastCorrection = null
+            invalidateContext()
             return
         }
         val ic = ime.appConnectionOrNull() ?: return
@@ -231,6 +241,8 @@ class PredictionController(
         val original = if (shortcut != null) ctx.token.takeLast(replaced) else ctx.typed
         if (fix != null && ctx.curly && shortcut == null) fix = fix.replace('\'', '\u2019')
         var learned = false
+        // The text must still end with what's replaced, in case it changed since it was read
+        if (fix != null && fix != original && !endsWith(ic, ctx.token.takeLast(replaced))) return
         if (fix != null && fix != original) {
             ic.beginBatchEdit()
             ic.deleteSurroundingText(replaced, 0)
@@ -287,7 +299,7 @@ class PredictionController(
 
     /** Puts a tapped suggestion in place of the word being typed, followed by a space. */
     fun pick(s: Suggestion) {
-        if (!active || ime.isInputRedirected) return
+        if (!active || ime.isInputRedirected || composing()) return
         val e = PredictionStore.engine ?: return
         val ic = ime.appConnectionOrNull() ?: return
         if (s.kind == SuggestionKind.ENDING) {
@@ -298,6 +310,12 @@ class PredictionController(
         lastCorrection = null
         invalidateContext()
         val replaced = if (s.kind == SuggestionKind.SHORTCUT) e.shortcutAt(ctx)?.second ?: ctx.typed.length else ctx.typed.length
+        if (replaced > 0 && !endsWith(ic, ctx.token.takeLast(replaced))) {
+            // The text changed since it was read: read it again and try once more
+            invalidateContext()
+            val again = currentContext(ic) ?: return
+            if (again.token.takeLast(replaced) != ctx.token.takeLast(replaced)) return
+        }
         // The rest of the word when the cursor is inside it, and whether a space already follows
         val after = ic.getTextAfterCursor(MAX_WORD_LENGTH, 0)?.toString() ?: ""
         var wordAfter = 0
@@ -406,6 +424,15 @@ class PredictionController(
                 ?: if (ctx.sentenceStart) e.personal.entry(word)?.word ?: word.lowercase() else word
         e.personal.learn(e.previousKey(ctx), display, times)
         return true
+    }
+
+    // Whether the text right before the cursor is `tail`
+    private fun endsWith(
+        ic: InputConnection,
+        tail: String,
+    ): Boolean {
+        if (tail.isEmpty()) return true
+        return ic.getTextBeforeCursor(tail.length, 0)?.toString() == tail
     }
 
     // The text before the cursor, from the cache while the selection hasn't moved since

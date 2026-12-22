@@ -257,10 +257,15 @@ class PersonalDictionary {
         return true
     }
 
-    /** The whole dictionary as text, the same format as the export file. */
-    fun serialize(): String {
+    /**
+     * The whole dictionary as text, the same format as the export file. A saved copy carries
+     * its `generation`, which ties it to the journal written after it.
+     */
+    fun serialize(generation: Long? = null): String {
         val sb = StringBuilder(unigrams.size * 16 + pairs * 20 + 64)
-        sb.append(HEADER).append('\n')
+        sb.append(HEADER)
+        if (generation != null) sb.append(" gen=").append(generation)
+        sb.append('\n')
         unigrams.values.sortedByDescending { it.count }.forEach {
             sb
                 .append("w\t")
@@ -356,6 +361,28 @@ class PersonalDictionary {
         return words
     }
 
+    /** Adds everything `other` holds, as an import does: counts add, shortcuts replace. */
+    fun mergeFrom(other: PersonalDictionary) {
+        for ((k, e) in other.unigrams) {
+            val mine = unigrams.getOrPut(k) { Entry(e.word, 0) }
+            mine.count = addCapped(mine.count, e.count)
+            total += e.count
+        }
+        for ((prev, m) in other.bigrams) {
+            val mineMap = bigrams.getOrPut(prev) { HashMap() }
+            for ((w, c) in m) {
+                val old = mineMap[w]
+                if (old == null) pairs++
+                mineMap[w] = addCapped(old ?: 0, c)
+            }
+        }
+        kept.addAll(other.kept)
+        shortcuts.putAll(other.shortcuts)
+        if (unigrams.size > MAX_WORDS) prune()
+        if (pairs > MAX_PAIRS) prunePairs()
+        version++
+    }
+
     companion object {
         const val MAX_WORDS = 20000
         const val MAX_PAIRS = 100000
@@ -363,6 +390,13 @@ class PersonalDictionary {
         const val SENTENCE_START = "\u0002"
         private const val HEADER_START = "# Thumbkey learned words"
         private const val HEADER = "$HEADER_START v1"
+
+        /** The generation a saved copy's first line carries, or 0. */
+        fun generationOf(text: String): Long {
+            val first = text.removePrefix("\uFEFF").substringBefore('\n')
+            if (!first.startsWith(HEADER_START)) return 0
+            return first.substringAfter(" gen=", "").trim().toLongOrNull() ?: 0
+        }
 
         private fun addCapped(
             a: Int,

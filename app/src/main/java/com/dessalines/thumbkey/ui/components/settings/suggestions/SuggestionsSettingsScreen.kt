@@ -49,6 +49,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.navigation.NavController
 import com.dessalines.thumbkey.R
+import com.dessalines.thumbkey.prediction.PersonalDictionary
 import com.dessalines.thumbkey.prediction.PredictionMode
 import com.dessalines.thumbkey.prediction.PredictionSettings
 import com.dessalines.thumbkey.prediction.PredictionStore
@@ -155,7 +156,19 @@ fun SuggestionsSettingsScreen(navController: NavController) {
                                 ctx.contentResolver.openInputStream(uri)?.use { readLimited(it) }
                             }.getOrNull()
                         }
-                    val words = if (text == null) -1 else e.personal.load(text, merge = true)
+                    // Read on a background thread, then added in one step
+                    val read =
+                        withContext(Dispatchers.Default) {
+                            if (text == null) {
+                                null
+                            } else {
+                                val tmp = PersonalDictionary()
+                                val n = tmp.load(text, merge = false)
+                                if (n < 0) null else tmp to n
+                            }
+                        }
+                    val words = read?.second ?: -1
+                    if (read != null) e.personal.mergeFrom(read.first)
                     if (words < 0) {
                         Toast.makeText(ctx, importFailedMsg, Toast.LENGTH_LONG).show()
                     } else {

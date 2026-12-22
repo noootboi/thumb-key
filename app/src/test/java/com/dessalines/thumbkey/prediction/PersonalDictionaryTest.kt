@@ -110,4 +110,29 @@ class PersonalDictionaryTest {
         p.clear()
         assertTrue(replica.applyChange(lines.last().let { "C" }))
     }
+
+    @Test fun generationInTheHeader() {
+        val p = PersonalDictionary()
+        p.learn(null, "hello")
+        val saved = p.serialize(7)
+        assertEquals(7L, PersonalDictionary.generationOf(saved))
+        assertEquals(0L, PersonalDictionary.generationOf(p.serialize()))
+        assertEquals(1, PersonalDictionary().load(saved, merge = false))
+    }
+
+    @Test fun mergeFromAddsLikeAnImport() {
+        val a = PersonalDictionary()
+        a.learn("good", "morning", 2)
+        a.setShortcut("addr", "1 Main St")
+        val b = PersonalDictionary()
+        b.learn("good", "morning", 3)
+        b.keep("teh")
+        b.setShortcut("sig", "Ray")
+        a.mergeFrom(b)
+        assertEquals(5, a.count("morning"))
+        assertEquals(5, a.pairCount("good", "morning"))
+        assertTrue(a.isKept("teh"))
+        assertEquals("Ray", a.shortcuts["sig"])
+        assertEquals("1 Main St", a.shortcuts["addr"])
+    }
 }
