@@ -1,5 +1,10 @@
 ## Next
 
+- The side offset is limited to a quarter of the screen width on each side, so a large offset on a phone can no longer squeeze the keys away.
+- A settings restore stops before changing anything if your learned words cannot be saved.
+
+## 6.1.0-fork.54
+
 - Suggestion row text now keeps in step with the keys on any screen, including tablets with larger text set, and grows with the row when set to automatic.
 - Number row digits are drawn the size of the other keys' labels, as far as the row leaves room.
 - New triple position: keyboards at both sides of the screen and in the middle.

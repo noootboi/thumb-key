@@ -36,8 +36,9 @@ object ForkBackup {
                 withContext(Dispatchers.IO) { writeDb(Uri.fromFile(tmp)).getOrThrow() }
                 // A backup without the learned words would lose them on restore, so it fails instead
                 val learned =
-                    withContext(Dispatchers.Main) { engine(app)?.personal?.serialize() }
-                        ?: error("The learned words couldn't be read")
+                    withContext(Dispatchers.Main) {
+                        engine(app)?.takeIf { PredictionStore.learnedWordsRead }?.personal?.serialize()
+                    } ?: error("The learned words couldn't be read")
                 val settings =
                     BackupZip.encodeSettings(
                         PREF_FILES.associateWith { app.getSharedPreferences(it, Context.MODE_PRIVATE).all },
@@ -83,7 +84,6 @@ object ForkBackup {
                     val input = app.contentResolver.openInputStream(uri) ?: error("Couldn't open the backup file")
                     input.use { i -> FileOutputStream(tmp).use { BackupZip.split(i, it) } }
                 }
-            extras[BackupZip.SETTINGS]?.let { applySettings(app, it.decodeToString()) }
             extras[BackupZip.LEARNED]?.let { bytes ->
                 val read =
                     withContext(Dispatchers.Default) {
@@ -100,6 +100,9 @@ object ForkBackup {
                 val saved = withContext(Dispatchers.IO) { save?.get(30, TimeUnit.SECONDS) }
                 if (saved != true) error("The learned words couldn't be saved")
             }
+            // The fork's settings after the words, so a restore that stops at the words changes
+            // nothing
+            extras[BackupZip.SETTINGS]?.let { applySettings(app, it.decodeToString()) }
             withContext(Dispatchers.IO) { readDb(Uri.fromFile(tmp)).getOrThrow() }
         } finally {
             tmp.delete()

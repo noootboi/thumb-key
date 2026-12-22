@@ -61,6 +61,9 @@ object PredictionStore {
     // False when the saved words couldn't be read: nothing is written over them then
     private var savingAllowed = true
 
+    /** False when the learned words saved on the phone couldn't be read, so none are loaded. */
+    val learnedWordsRead: Boolean get() = savingAllowed
+
     /** Loads the engine if needed, then runs `onReady` on the main thread. */
     fun ensureLoaded(
         context: Context,

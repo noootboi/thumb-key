@@ -28,6 +28,16 @@ object SideOffset {
 
     fun get(context: Context): Int = stateOf(context).value
 
+    /**
+     * The offset the keyboard is drawn with: the one set, but never more than a quarter of the
+     * screen's width on each side, so a large offset on a narrow screen can't squeeze the keys away.
+     */
+    fun effective(context: Context): Int {
+        val m = context.resources.displayMetrics
+        val screenDp = (m.widthPixels / m.density).toInt()
+        return get(context).coerceAtMost(screenDp / 4).coerceAtLeast(0)
+    }
+
     fun set(
         context: Context,
         dp: Int,

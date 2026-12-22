@@ -283,7 +283,7 @@ fun KeyboardScreen(
 
     val positionPadding = settings?.positionPadding ?: DEFAULT_POSITION_PADDING
     val numberRowOn = NumberRow.enabled(ctx)
-    val sideOffset = SideOffset.get(ctx)
+    val sideOffset = SideOffset.effective(ctx)
 
     val pushupSizeDp = (settings?.pushupSize ?: DEFAULT_PUSHUP_SIZE).dp
     val ignoreBottomPadding = (settings?.ignoreBottomPadding ?: DEFAULT_IGNORE_BOTTOM_PADDING).toBool()
@@ -371,7 +371,7 @@ fun KeyboardScreen(
         val numberRowExtra =
             (if (numberRowOn) Dp(effectiveKeyHeight * NumberRow.HEIGHT) else 0.dp) +
                 (if (ctx.predictions.barVisible) ctx.predictions.barHeightDp.dp else 0.dp)
-        val cornerRadius = (keyRadius / 100.0f) * ((effectiveKeyWidth + effectiveKeyHeight) / 4.0f)
+        val cornerRadius = ((keyRadius / 100.0f) * ((effectiveKeyWidth + effectiveKeyHeight) / 4.0f)).coerceAtLeast(0f)
         val safeInsetsAndPushupModifier =
             if (isFloating) {
                 Modifier
@@ -1427,7 +1427,7 @@ fun KeyboardScreen(
                         modifier =
                             modifierPositionPadding
                                 .then(if (barAbove) Modifier.padding(top = barHeight) else Modifier)
-                                .then(if (numberRowAcross) Modifier.padding(top = numberRowHeight.dp) else Modifier)
+                                .then(if (numberRowAcross) Modifier.padding(top = numberRowHeight.coerceAtLeast(0f).dp) else Modifier)
                                 .captureSwipeTrail(swipeTrailState, effectiveSwipeTrailEnabled)
                                 // Its own drawing layer, so a change in the suggestion row
                                 // above doesn't redraw every key

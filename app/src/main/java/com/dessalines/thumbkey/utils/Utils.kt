@@ -1735,6 +1735,8 @@ fun getCurrentDisplayWidth(ctx: Context): Int {
     return (displayMetrics.widthPixels / displayMetrics.density).toInt()
 }
 
+private const val MIN_AUTO_KEY_WIDTH = 1
+
 fun getAutoKeyWidth(
     keyboardLayout: Int,
     keyPadding: Int,
@@ -1743,7 +1745,7 @@ fun getAutoKeyWidth(
 ): Int {
     val screenWidth = getCurrentDisplayWidth(ctx)
     // Less the fork's side offset on both sides, which the keyboard sits in from
-    val sideOffset = if (position == KeyboardPosition.Floating) 0 else SideOffset.get(ctx)
+    val sideOffset = if (position == KeyboardPosition.Floating) 0 else SideOffset.effective(ctx)
     val availableWidth = screenWidth - (keyPadding * 2) - (sideOffset * 2)
     val multiplier =
         when (position) {
@@ -1752,7 +1754,8 @@ fun getAutoKeyWidth(
             else -> 1
         }
     val columns = getCurrentLayoutColumnCount(keyboardLayout) * multiplier
-    return (availableWidth / columns)
+    // Never zero or less, however the screen is shared out
+    return (availableWidth / columns).coerceAtLeast(MIN_AUTO_KEY_WIDTH)
 }
 
 private fun autoCapitalize(

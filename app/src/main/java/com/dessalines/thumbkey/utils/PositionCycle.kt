@@ -4,8 +4,8 @@ import android.content.Context
 
 /**
  * Which keyboard positions the move key cycles through. Kept apart from the app's settings
- * database, so settings backups from Thumbkey still import unchanged. All of them by default,
- * which cycles just as Thumbkey does.
+ * database, so settings backups from Thumbkey still import unchanged. Thumbkey's own positions
+ * by default, which cycles just as Thumbkey does; the fork's triple position once chosen.
  */
 object PositionCycle {
     private const val PREFS = "fork_settings"
