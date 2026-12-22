@@ -370,7 +370,7 @@ class PredictionController(
 
     // Puts a longer form in place of the word just corrected, keeping the space or mark after it
     private fun pickEnding(
-        e: PredictionEngine,
+        e: PredictionCore,
         ic: InputConnection,
         s: Suggestion,
     ) {
@@ -395,7 +395,7 @@ class PredictionController(
 
     // Counts each word of a suggestion that may hold two, the second after the first
     private fun learnWords(
-        e: PredictionEngine,
+        e: PredictionCore,
         ctx: TextContext,
         text: String,
     ) {
@@ -420,7 +420,7 @@ class PredictionController(
 
     // Counts a word. Returns whether it was counted.
     private fun learn(
-        e: PredictionEngine,
+        e: PredictionCore,
         ctx: TextContext,
         word: String,
         times: Int = 1,

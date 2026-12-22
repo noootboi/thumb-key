@@ -1,4 +1,4 @@
-## Next
+## 6.1.0-fork.44
 
 - Rebuilt for speed: suggestions take about a fifth of the work per key press, the keys aren't redrawn when the suggestions change, nothing runs while the keyboard is hidden, and learned words save without slowing typing.
 - Fewer wrong corrections: real words like Sundays and Americans stay as typed, cant becomes can't, and i'm becomes I'm.

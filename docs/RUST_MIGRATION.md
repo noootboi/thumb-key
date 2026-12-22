@@ -1,0 +1,68 @@
+# Moving Thumb-Key (Fork) to Rust: plan
+
+Status: prepared, not started. Nothing here runs until the move is approved.
+
+## What would move, and what wouldn't
+
+Thumb-Key is an Android keyboard written in Kotlin with Jetpack Compose. Android draws keyboards
+through its own Java/Kotlin APIs (InputMethodService, InputConnection, Compose), so the keyboard
+screen, the settings screens and the connection to apps stay in Kotlin in any version of this app.
+What can move is the part that does pure computation on every key press: the prediction engine.
+
+| Part | Files | Moves? |
+|---|---|---|
+| Word list and typo search | prediction/WordDictionary.kt | Yes |
+| Ranking, autocorrect, stray-i fix, endings | prediction/PredictionEngine.kt | Yes |
+| Reading the text before the cursor | prediction/TextContext.kt | Yes |
+| AI mode's next-word model | prediction/NeuralPredictor.kt | Yes |
+| Learned words, pairs, shortcuts | prediction/PersonalDictionary.kt | Later (phase 2) |
+| Saving learned words | prediction/PredictionStore.kt | No (Android files) |
+| Keyboard connection, bar state | prediction/PredictionController.kt | No (Android APIs) |
+| Keyboard screen, settings, layouts | ui/, keyboards/, db/ | No |
+
+## The boundary
+
+The controller only talks to the engine through `PredictionCore` (prediction/PredictionCore.kt).
+Everything that crosses it is a string, a number, a list or a small value class:
+
+- `suggest(ctx, max)`: the bar's words for the text before the cursor
+- `correctionFor(ctx)`: what a space would put in place of the typed word
+- `shortcutAt(ctx)`: a text shortcut and how many characters it replaces
+- `endingsFor(ctx, word, max)`: longer forms after a correction
+- `previousKey`, `canonical`, `isLearned`, `forget`, and the settings (mode, Australian spelling)
+
+A Rust version implements the same interface behind JNI, generated with UniFFI
+(https://mozilla.github.io/uniffi-rs/), and `PredictionStore` picks which one to build. The Kotlin
+engine stays as the fallback, so a Rust build can be switched off in one line if it misbehaves.
+
+`TextContext` and `Suggestion` are plain data classes and map one to one onto Rust structs.
+
+## Checking a port gives the same answers
+
+- `app/src/test/resources/engine_cases.tsv` lists inputs and the engine's expected answers, in a
+  plain format any language can read. The Kotlin unit tests (EngineCasesTest) read it; a Rust port
+  runs the same file with `cargo test`, and both must pass before a Rust build ships.
+- The emulator benchmark (scenario Z in ci/keyboard_test.py) measures typing CPU, frames and
+  memory of each build against upstream and the last release. A Rust build must beat the Kotlin one
+  there, or it doesn't ship.
+
+## Phases
+
+1. **Engine in Rust** (WordDictionary, PredictionEngine, TextContext, NeuralPredictor). The word
+   list becomes a precompiled binary trie asset that both versions can read, which also makes the
+   first load faster. The personal dictionary stays in Kotlin and the Rust side asks it for counts
+   through a small callback, or receives a snapshot of the counts after each change.
+2. **Personal dictionary in Rust**, with the same journal format, so saved learned words carry
+   over unchanged.
+3. **Build**: cargo-ndk in the GitHub workflow for arm64-v8a and armeabi-v7a (the phone ABIs) and
+   x86_64 (the emulator). Rust adds roughly 0.5 to 1 MB per ABI to the APK.
+
+## What to expect, honestly
+
+Measured on the JVM (the same bytecode Android runs), the rebuilt Kotlin engine takes about
+0.1 to 0.4 ms per key press with the JIT warm, about five times faster than before the rebuild. A
+Rust engine would likely be two to three times faster again, and steadier, since it makes no
+garbage. But on the emulator benchmark most of the CPU per key press goes to drawing the keyboard
+and the suggestion row in Compose, which stays in Kotlin whatever the engine is written in. So a
+Rust engine would make typing noticeably faster only on slow phones or in AI mode; the benchmark
+will say whether it's worth the extra build complexity before anything ships.

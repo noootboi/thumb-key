@@ -38,18 +38,18 @@ data class Suggestion(
  */
 class PredictionEngine(
     private val dict: WordDictionary,
-    val personal: PersonalDictionary,
+    override val personal: PersonalDictionary,
     // Words typed without their apostrophe, like "dont"
     private val apostrophes: Map<String, String>,
     // US spellings and their Australian ones
     private val usToAu: Map<String, String>,
-) {
-    var mode = PredictionMode.LIGHT
+) : PredictionCore {
+    override var mode = PredictionMode.LIGHT
 
     // Loaded only while AI mode is on
     var neural: NeuralPredictor? = null
 
-    var australian = true
+    override var australian = true
 
     // What one text worked out to, kept until the text, the learned words or the settings change
     private class Memo(
@@ -101,7 +101,7 @@ class PredictionEngine(
     }
 
     /** The text shortcut for the end of `ctx`, and how many characters before the cursor it replaces. */
-    fun shortcutAt(ctx: TextContext): Pair<String, Int>? {
+    override fun shortcutAt(ctx: TextContext): Pair<String, Int>? {
         if (ctx.token.isNotEmpty()) shortcutFor(ctx.token)?.let { return it to ctx.token.length }
         if (ctx.usable && ctx.typed.isNotEmpty() && ctx.typed != ctx.token) {
             shortcutFor(ctx.typed)?.let { return it to ctx.typed.length }
@@ -110,9 +110,9 @@ class PredictionEngine(
     }
 
     /** Suggestions for the bar, the best first. */
-    fun suggest(
+    override fun suggest(
         ctx: TextContext,
-        max: Int = 3,
+        max: Int,
     ): List<Suggestion> {
         val shortcut = shortcutAt(ctx)?.first
         if (!ctx.usable) return if (shortcut != null) listOf(Suggestion(shortcut, SuggestionKind.SHORTCUT, true)) else emptyList()
@@ -180,7 +180,7 @@ class PredictionEngine(
      * What a space or punctuation mark would put in place of the typed word, or null to keep it:
      * a text shortcut, a missing apostrophe, an Australian spelling, a capital I or a typo fix.
      */
-    fun correctionFor(ctx: TextContext): String? {
+    override fun correctionFor(ctx: TextContext): String? {
         if (!ctx.usable || ctx.typed.isEmpty()) return null
         val m = memoFor(ctx)
         if (!m.correctionDone) {
@@ -291,10 +291,10 @@ class PredictionEngine(
      * Longer words that start with a word just corrected, like "quickly" and "quicker" after
      * "quick", the likeliest first. `ctx` is the text before the corrected word.
      */
-    fun endingsFor(
+    override fun endingsFor(
         ctx: TextContext,
         word: String,
-        max: Int = 3,
+        max: Int,
     ): List<Suggestion> {
         if (word.length < 2 || word.contains(' ')) return emptyList()
         val m = memoFor(ctx)
@@ -319,15 +319,15 @@ class PredictionEngine(
     }
 
     /** The dictionary's spelling of a word, like "Sydney" for "sydney", or null. */
-    fun canonical(word: String): String? {
+    override fun canonical(word: String): String? {
         val i = dict.indexOf(word)
         return if (i >= 0) dict.word(i) else null
     }
 
     /** Forgets a learned word, as when it's held down in the bar. */
-    fun forget(word: String) = personal.forget(word)
+    override fun forget(word: String) = personal.forget(word)
 
-    fun isLearned(word: String): Boolean = personal.count(word) > 0 && dict.indexOf(word) < 0
+    override fun isLearned(word: String): Boolean = personal.count(word) > 0 && dict.indexOf(word) < 0
 
     fun shortcutFor(typed: String): String? = personal.shortcuts[typed] ?: personal.shortcuts[typed.lowercase()]
 
@@ -450,7 +450,7 @@ class PredictionEngine(
         }
 
     /** The key word pairs are learned under: the word before, or a sentence start. */
-    fun previousKey(ctx: TextContext): String? = ctx.previous.lastOrNull() ?: if (ctx.sentenceStart) SENTENCE_START else null
+    override fun previousKey(ctx: TextContext): String? = ctx.previous.lastOrNull() ?: if (ctx.sentenceStart) SENTENCE_START else null
 
     companion object {
         // A word not in the word list counts as a real word after this many uses, or one tap

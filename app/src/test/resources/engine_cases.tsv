@@ -1,0 +1,33 @@
+# Inputs and the prediction engine's expected answers, for the Kotlin engine and any port.
+# Columns, separated by tabs: check, text before the cursor, expected answer.
+#   correct: what a space would put in place of the typed word; - means it stays as typed
+#   top: the first word in the suggestion bar
+#   australian-off-correct: like correct, with Australian spelling switched off
+# Every check starts from an empty personal dictionary.
+correct	teh	the
+correct	Teh	The
+correct	TEH	THE
+correct	I am quikc	quick
+correct	i	I
+correct	i'm	I'm
+correct	i'll	I'll
+correct	dont	don't
+correct	im	I'm
+correct	I cant	can't
+correct	it wont	won't
+correct	I like hello	-
+correct	I like the americans	-
+correct	see you sundays	-
+correct	off to Las	-
+correct	the students'	-
+correct	color	colour
+correct	Color	Colour
+correct	helloiworld	hello world
+correct	helloi	hello
+correct	I met Raymnd	-
+correct	my iPhnoe	-
+correct	abc1	-
+australian-off-correct	color	-
+australian-off-correct	organize	-
+top	th	the
+top	teh	the
