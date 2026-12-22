@@ -3,14 +3,16 @@
 //! WordDictionary.kt, giving the same answers in the same order.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::BinaryHeap;
 
 const ROOT: usize = 0;
 const NONE: i32 = -1;
 
 pub struct WordDictionary {
-    // The word as it's written, like "I", "Sydney" or "don't"
-    words: Vec<String>,
+    // Every word as it's written, like "I", "Sydney" or "don't", one after another in one string;
+    // word i is text[starts[i]..starts[i + 1]]. One block instead of one per word.
+    text: String,
+    starts: Vec<u32>,
     // Zipf frequency times 100: 700 is "the", 300 a rare word
     zipf: Vec<i16>,
     node_char: Vec<char>,
@@ -24,11 +26,21 @@ pub struct WordDictionary {
 
 impl WordDictionary {
     /// Reads lines of `word<TAB>zipf*100`, most frequent first. Lines starting with # are skipped.
-    pub fn load(text: &str) -> WordDictionary {
-        let mut words = Vec::with_capacity(60000);
-        let mut freqs = Vec::with_capacity(60000);
-        let mut seen = HashSet::with_capacity(60000);
-        for line in text.lines() {
+    /// Only the first spelling of each lowercase key is kept, the more frequent one.
+    pub fn load(source: &str) -> WordDictionary {
+        let mut text = String::with_capacity(source.len() / 2);
+        let mut starts: Vec<u32> = Vec::with_capacity(60001);
+        let mut zipf: Vec<i16> = Vec::with_capacity(60000);
+        let mut chars: Vec<char> = Vec::with_capacity(source.len() / 2);
+        let mut first: Vec<i32> = Vec::with_capacity(source.len() / 2);
+        let mut next: Vec<i32> = Vec::with_capacity(source.len() / 2);
+        let mut end_word: Vec<i32> = Vec::with_capacity(source.len() / 2);
+        chars.push('\0');
+        first.push(NONE);
+        next.push(NONE);
+        end_word.push(NONE);
+        let mut key = String::new();
+        for line in source.lines() {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
@@ -37,28 +49,10 @@ impl WordDictionary {
                 continue;
             }
             let w = &line[..tab];
-            // One spelling per lowercase key, the more frequent one
-            if seen.insert(crate::util::lower(w)) {
-                words.push(w.to_string());
-                freqs.push(line[tab + 1..].trim().parse::<i16>().unwrap_or(0));
-            }
-        }
-        Self::build(words, freqs)
-    }
-
-    pub fn build(words: Vec<String>, freqs: Vec<i16>) -> WordDictionary {
-        let cap = words.iter().map(|w| w.len()).sum::<usize>() / 2 + 16;
-        let mut chars: Vec<char> = Vec::with_capacity(cap);
-        let mut first: Vec<i32> = Vec::with_capacity(cap);
-        let mut next: Vec<i32> = Vec::with_capacity(cap);
-        let mut end_word: Vec<i32> = Vec::with_capacity(cap);
-        chars.push('\0');
-        first.push(NONE);
-        next.push(NONE);
-        end_word.push(NONE);
-        for (index, word) in words.iter().enumerate() {
+            key.clear();
+            key.push_str(&crate::util::lower(w));
             let mut node = ROOT;
-            for ch in crate::util::lower(word).chars() {
+            for ch in key.chars() {
                 let mut c = first[node];
                 let mut last = NONE;
                 while c >= 0 && chars[c as usize] != ch {
@@ -79,65 +73,99 @@ impl WordDictionary {
                 }
                 node = c as usize;
             }
-            if end_word[node] < 0 {
-                end_word[node] = index as i32;
+            // A lowercase key seen before keeps its first spelling
+            if end_word[node] >= 0 {
+                continue;
             }
+            end_word[node] = starts.len() as i32;
+            starts.push(text.len() as u32);
+            text.push_str(w);
+            zipf.push(line[tab + 1..].trim().parse::<i16>().unwrap_or(0));
         }
-        // Numbers the nodes in depth-first order, keeping each node's children in the order they
-        // were added, so a subtree sits together in memory and searches read it in one sweep. The
-        // order a search visits nodes in is unchanged.
+        starts.push(text.len() as u32);
+        text.shrink_to_fit();
+        starts.shrink_to_fit();
+        zipf.shrink_to_fit();
+        Self::reorder(text, starts, zipf, chars, first, next, end_word)
+    }
+
+    // Numbers the nodes in depth-first order, keeping each node's children in the order they were
+    // added, so a subtree sits together in memory and searches read it in one sweep. The order a
+    // search visits nodes in is unchanged. Each old array is freed as soon as its new one is made.
+    fn reorder(
+        text: String,
+        starts: Vec<u32>,
+        zipf: Vec<i16>,
+        chars: Vec<char>,
+        first: Vec<i32>,
+        next: Vec<i32>,
+        end_word: Vec<i32>,
+    ) -> WordDictionary {
         let count = chars.len();
-        let mut order: Vec<usize> = Vec::with_capacity(count);
-        let mut stack: Vec<usize> = vec![ROOT];
+        let mut order: Vec<u32> = Vec::with_capacity(count);
+        let mut stack: Vec<u32> = vec![ROOT as u32];
+        let mut kids: Vec<u32> = Vec::new();
         while let Some(node) = stack.pop() {
             order.push(node);
-            let mut kids = Vec::new();
-            let mut c = first[node];
+            kids.clear();
+            let mut c = first[node as usize];
             while c >= 0 {
-                kids.push(c as usize);
+                kids.push(c as u32);
                 c = next[c as usize];
             }
-            stack.extend(kids.into_iter().rev());
+            stack.extend(kids.iter().rev());
         }
-        let mut new_of = vec![0usize; count];
+        let mut new_of = vec![0u32; count];
         for (new, &old) in order.iter().enumerate() {
-            new_of[old] = new;
+            new_of[old as usize] = new as u32;
         }
         let map = |x: i32| if x < 0 { x } else { new_of[x as usize] as i32 };
-        let chars: Vec<char> = order.iter().map(|&o| chars[o]).collect();
-        let first: Vec<i32> = order.iter().map(|&o| map(first[o])).collect();
-        let next: Vec<i32> = order.iter().map(|&o| map(next[o])).collect();
-        let end_word: Vec<i32> = order.iter().map(|&o| end_word[o]).collect();
+        let node_char: Vec<char> = order.iter().map(|&o| chars[o as usize]).collect();
+        drop(chars);
+        let first_child: Vec<i32> = order.iter().map(|&o| map(first[o as usize])).collect();
+        drop(first);
+        let next_sibling: Vec<i32> = order.iter().map(|&o| map(next[o as usize])).collect();
+        drop(next);
+        let node_word: Vec<i32> = order.iter().map(|&o| end_word[o as usize]).collect();
+        drop(end_word);
+        drop(order);
+        drop(new_of);
         let mut best = vec![i32::MAX; count];
         // Children have higher node numbers than their parents, in this order too
         for node in (0..count).rev() {
-            let mut b = if end_word[node] >= 0 { end_word[node] } else { i32::MAX };
-            let mut c = first[node];
+            let mut b = if node_word[node] >= 0 {
+                node_word[node]
+            } else {
+                i32::MAX
+            };
+            let mut c = first_child[node];
             while c >= 0 {
                 if best[c as usize] < b {
                     b = best[c as usize];
                 }
-                c = next[c as usize];
+                c = next_sibling[c as usize];
             }
             best[node] = b;
         }
         WordDictionary {
-            words,
-            zipf: freqs,
-            node_char: chars,
-            first_child: first,
-            next_sibling: next,
-            node_word: end_word,
+            text,
+            starts,
+            zipf,
+            node_char,
+            first_child,
+            next_sibling,
+            node_word,
             best_below: best,
         }
     }
 
     pub fn size(&self) -> usize {
-        self.words.len()
+        self.zipf.len()
     }
 
     pub fn word(&self, index: i32) -> &str {
-        &self.words[index as usize]
+        let i = index as usize;
+        &self.text[self.starts[i] as usize..self.starts[i + 1] as usize]
     }
 
     /// Zipf frequency: about 7 for "the", 3 for a rare word.
@@ -269,13 +297,19 @@ impl Search<'_> {
         if lo > 1 {
             rows[cur + lo - 1] = big;
         }
-        let path_ch = if depth >= 2 { self.path[depth - 2] } else { '\0' };
+        let path_ch = if depth >= 2 {
+            self.path[depth - 2]
+        } else {
+            '\0'
+        };
         let target = self.target;
         let mut i = lo;
         while i <= hi {
             let t = target[i - 1];
             let cost = (t != ch) as i32;
-            let mut v = (rows[cur + i - 1] + 1).min(rows[prev + i] + 1).min(rows[prev + i - 1] + cost);
+            let mut v = (rows[cur + i - 1] + 1)
+                .min(rows[prev + i] + 1)
+                .min(rows[prev + i - 1] + cost);
             if depth >= 2 && i >= 2 && t == path_ch && target[i - 2] == ch {
                 v = v.min(rows[prev - w + i - 2] + 1);
             }
@@ -288,7 +322,11 @@ impl Search<'_> {
         if hi < n {
             rows[cur + hi + 1] = big;
         }
-        let last = if lo <= n && n <= hi { rows[cur + n] } else { big };
+        let last = if lo <= n && n <= hi {
+            rows[cur + n]
+        } else {
+            big
+        };
         if last <= max && self.dict.node_word[node] >= 0 {
             self.out.push((self.dict.node_word[node], last));
         }

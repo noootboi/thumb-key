@@ -80,7 +80,11 @@ impl PersonalDictionary {
     }
 
     pub fn pair_count(&self, previous: &str, word: &str) -> i32 {
-        self.bigrams.get(&lower(previous)).and_then(|m| m.get(&lower(word))).copied().unwrap_or(0)
+        self.bigrams
+            .get(&lower(previous))
+            .and_then(|m| m.get(&lower(word)))
+            .copied()
+            .unwrap_or(0)
     }
 
     pub fn pairs_after_key(&self, previous_key: &str) -> Option<&HashMap<String, i32>> {
@@ -92,7 +96,9 @@ impl PersonalDictionary {
     }
 
     pub fn shortcut_for(&self, typed: &str) -> Option<&String> {
-        self.shortcuts.get(typed).or_else(|| self.shortcuts.get(&lower(typed)))
+        self.shortcuts
+            .get(typed)
+            .or_else(|| self.shortcuts.get(&lower(typed)))
     }
 
     pub fn learn(&mut self, previous: Option<&str>, word: &str, times: i32) {
@@ -100,7 +106,10 @@ impl PersonalDictionary {
             return;
         }
         let key = lower(word);
-        let e = self.unigrams.entry(key.clone()).or_insert_with(|| Entry { word: word.to_string(), count: 0 });
+        let e = self.unigrams.entry(key.clone()).or_insert_with(|| Entry {
+            word: word.to_string(),
+            count: 0,
+        });
         e.word = word.to_string();
         e.count = add_capped(e.count, times);
         self.total += times as i64;
@@ -123,7 +132,9 @@ impl PersonalDictionary {
 
     pub fn unlearn(&mut self, previous: Option<&str>, word: &str) {
         let key = lower(word);
-        let Some(e) = self.unigrams.get_mut(&key) else { return };
+        let Some(e) = self.unigrams.get_mut(&key) else {
+            return;
+        };
         e.count -= 1;
         self.total -= 1;
         if e.count <= 0 {
@@ -226,19 +237,33 @@ impl PersonalDictionary {
 
     /// Words that followed `previous`, most often first (then alphabetically), with how often.
     pub fn following(&self, previous: &str, max: usize) -> Vec<(String, i32)> {
-        let Some(m) = self.bigrams.get(&lower(previous)) else { return Vec::new() };
+        let Some(m) = self.bigrams.get(&lower(previous)) else {
+            return Vec::new();
+        };
         let mut v: Vec<(&String, &i32)> = m.iter().collect();
         v.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
         v.into_iter()
             .take(max)
-            .map(|(k, &c)| (self.unigrams.get(k).map_or_else(|| k.clone(), |e| e.word.clone()), c))
+            .map(|(k, &c)| {
+                (
+                    self.unigrams
+                        .get(k)
+                        .map_or_else(|| k.clone(), |e| e.word.clone()),
+                    c,
+                )
+            })
             .collect()
     }
 
     fn prune(&mut self) {
-        let mut entries: Vec<(&String, i32)> = self.unigrams.iter().map(|(k, e)| (k, e.count)).collect();
+        let mut entries: Vec<(&String, i32)> =
+            self.unigrams.iter().map(|(k, e)| (k, e.count)).collect();
         entries.sort_by(|a, b| b.1.cmp(&a.1));
-        let mut keep: HashSet<String> = entries.into_iter().take(MAX_WORDS * 9 / 10).map(|(k, _)| k.clone()).collect();
+        let mut keep: HashSet<String> = entries
+            .into_iter()
+            .take(MAX_WORDS * 9 / 10)
+            .map(|(k, _)| k.clone())
+            .collect();
         self.unigrams.retain(|k, _| keep.contains(k));
         keep.insert(SENTENCE_START.to_string());
         self.bigrams.retain(|k, _| keep.contains(k));
@@ -308,7 +333,10 @@ impl PersonalDictionary {
                         continue;
                     }
                     let add = c.min(MAX_COUNT);
-                    let e = self.unigrams.entry(lower(&w)).or_insert_with(|| Entry { word: w.clone(), count: 0 });
+                    let e = self.unigrams.entry(lower(&w)).or_insert_with(|| Entry {
+                        word: w.clone(),
+                        count: 0,
+                    });
                     e.count = add_capped(e.count, add);
                     self.total += add as i64;
                     words += 1;

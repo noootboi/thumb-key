@@ -20,14 +20,32 @@ fn main() {
     let mut p = PersonalDictionary::new();
     for i in 0..15000 {
         let prev = format!("w{}", i % 97);
-        p.learn(if i % 3 == 0 { Some(prev.as_str()) } else { None }, &format!("word{i}x"), 1 + i % 7);
+        p.learn(
+            if i % 3 == 0 {
+                Some(prev.as_str())
+            } else {
+                None
+            },
+            &format!("word{i}x"),
+            1 + i % 7,
+        );
     }
-    let mut e = Engine::new(dict, p, read_pairs(&read("auto_replace.txt")), read_pairs(&read("us_to_au.txt")));
+    let mut e = Engine::new(
+        dict,
+        p,
+        read_pairs(&read("auto_replace.txt")),
+        read_pairs(&read("us_to_au.txt")),
+    );
     if ai {
-        e.set_model(Some(NeuralPredictor::load(&std::fs::read(format!("{dir}/nextword.bin")).unwrap()).unwrap()));
+        e.set_model(Some(
+            NeuralPredictor::load(&std::fs::read(format!("{dir}/nextword.bin")).unwrap()).unwrap(),
+        ));
         e.ai = true;
     }
-    let sentence: Vec<char> = "I definately want to recieve teh quikc brown fox tomorow helloiworld beautful".chars().collect();
+    let sentence: Vec<char> =
+        "I definately want to recieve teh quikc brown fox tomorow helloiworld beautful"
+            .chars()
+            .collect();
     let mut run = || {
         let t = Instant::now();
         for i in 1..=sentence.len() {
@@ -45,5 +63,8 @@ fn main() {
     }
     let mut times: Vec<u128> = (0..30).map(|_| run()).collect();
     times.sort();
-    println!("word list load: {load_ms:.1} ms; per key: {} us (median of 30)", times[15] / sentence.len() as u128 / 1000);
+    println!(
+        "word list load: {load_ms:.1} ms; per key: {} us (median of 30)",
+        times[15] / sentence.len() as u128 / 1000
+    );
 }

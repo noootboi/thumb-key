@@ -137,7 +137,9 @@ impl NeuralPredictor {
     }
 
     pub fn index_of(&self, word: &str) -> i32 {
-        self.index.get(&crate::util::lower(word)).map_or(-1, |&i| i as i32)
+        self.index
+            .get(&crate::util::lower(word))
+            .map_or(-1, |&i| i as i32)
     }
 
     /// `index_of` for a word already in lowercase.
@@ -151,7 +153,14 @@ impl NeuralPredictor {
         let tail = &previous[previous.len().saturating_sub(self.context)..];
         let mut ctx: Vec<usize> = vec![START; self.context - tail.len()];
         for w in tail {
-            ctx.push(if w.is_empty() { START } else { self.index.get(&crate::util::lower(w)).copied().unwrap_or(UNKNOWN) });
+            ctx.push(if w.is_empty() {
+                START
+            } else {
+                self.index
+                    .get(&crate::util::lower(w))
+                    .copied()
+                    .unwrap_or(UNKNOWN)
+            });
         }
         if self.last.is_some() && ctx == self.last_key {
             return self.last.as_deref().unwrap();
@@ -215,6 +224,9 @@ impl NeuralPredictor {
                 best[pos] = v as i64;
             }
         }
-        best.into_iter().filter(|&i| i >= 0).map(|i| (self.vocab[i as usize].clone(), lp[i as usize])).collect()
+        best.into_iter()
+            .filter(|&i| i >= 0)
+            .map(|i| (self.vocab[i as usize].clone(), lp[i as usize]))
+            .collect()
     }
 }

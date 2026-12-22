@@ -25,10 +25,14 @@ fn is_word_char(c: char) -> bool {
 }
 
 fn straight(s: &[char]) -> String {
-    s.iter().map(|&c| if c == '\u{2019}' { '\'' } else { c }).collect()
+    s.iter()
+        .map(|&c| if c == '\u{2019}' { '\'' } else { c })
+        .collect()
 }
 
-const ABBREVIATIONS: [&str; 12] = ["mr", "mrs", "ms", "dr", "st", "vs", "etc", "jr", "sr", "prof", "approx", "no"];
+const ABBREVIATIONS: [&str; 12] = [
+    "mr", "mrs", "ms", "dr", "st", "vs", "etc", "jr", "sr", "prof", "approx", "no",
+];
 
 /// Kotlin's `Char.isWhitespace()`.
 fn is_whitespace(c: char) -> bool {
@@ -37,7 +41,14 @@ fn is_whitespace(c: char) -> bool {
 
 impl TextContext {
     pub fn new(previous: Vec<String>, typed: String, sentence_start: bool) -> TextContext {
-        TextContext { previous, token: typed.clone(), typed, sentence_start, usable: true, curly: false }
+        TextContext {
+            previous,
+            token: typed.clone(),
+            typed,
+            sentence_start,
+            usable: true,
+            curly: false,
+        }
     }
 
     /// `before` is the text before the cursor; `complete` says whether it reaches the start of the
@@ -66,7 +77,14 @@ impl TextContext {
         if start > 0 {
             let c = s[start - 1];
             if is_letter_or_digit(c) || "_@#/\\&=+%$".contains(c) {
-                return TextContext { previous: Vec::new(), typed, sentence_start: false, usable: false, token, curly };
+                return TextContext {
+                    previous: Vec::new(),
+                    typed,
+                    sentence_start: false,
+                    usable: false,
+                    token,
+                    curly,
+                };
             }
         }
 
@@ -106,7 +124,14 @@ impl TextContext {
         }
         let reached_start = !boundary && previous.len() < 3;
         let sentence_start = previous.is_empty() && (boundary || (reached_start && complete));
-        TextContext { previous, typed, sentence_start, usable: true, token, curly }
+        TextContext {
+            previous,
+            typed,
+            sentence_start,
+            usable: true,
+            token,
+            curly,
+        }
     }
 
     /// Reads the fields the Kotlin keyboard sends over JNI: previous words joined by U+001E,
@@ -114,7 +139,11 @@ impl TextContext {
     pub fn decode(s: &str) -> TextContext {
         let f: Vec<&str> = s.split('\u{1f}').collect();
         let get = |i: usize| f.get(i).copied().unwrap_or("");
-        let previous = if get(0).is_empty() { Vec::new() } else { get(0).split('\u{1e}').map(str::to_string).collect() };
+        let previous = if get(0).is_empty() {
+            Vec::new()
+        } else {
+            get(0).split('\u{1e}').map(str::to_string).collect()
+        };
         TextContext {
             previous,
             typed: get(1).to_string(),

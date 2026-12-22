@@ -45,9 +45,24 @@ fn main() {
             let ctx = TextContext::parse(&q.replace("\\n", "\n"), true);
             let s = e.suggest(&ctx, 5);
             let c = e.correction_for(&ctx);
-            let sc = e.shortcut_at(&ctx).map(|(t, n)| format!("{n}:{t}")).unwrap_or_default();
-            let ends = c.as_ref().map(|w| fmt(&e.endings_for(&ctx, w, 3))).unwrap_or_default();
-            writeln!(out, "{}\tS={}\tC={}\tK={}\tE={}", q, fmt(&s), c.unwrap_or_default(), sc, ends).unwrap();
+            let sc = e
+                .shortcut_at(&ctx)
+                .map(|(t, n)| format!("{n}:{t}"))
+                .unwrap_or_default();
+            let ends = c
+                .as_ref()
+                .map(|w| fmt(&e.endings_for(&ctx, w, 3)))
+                .unwrap_or_default();
+            writeln!(
+                out,
+                "{}\tS={}\tC={}\tK={}\tE={}",
+                q,
+                fmt(&s),
+                c.unwrap_or_default(),
+                sc,
+                ends
+            )
+            .unwrap();
         } else if let Some(c) = line.strip_prefix("CFG\t") {
             let f: Vec<&str> = c.split('\t').collect();
             e.ai = f[0] == "1";

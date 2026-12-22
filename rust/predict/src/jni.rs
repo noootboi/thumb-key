@@ -38,7 +38,10 @@ fn string(env: &mut JNIEnv, s: &JString) -> String {
 
 fn out(env: &mut JNIEnv, s: Option<String>) -> jstring {
     match s {
-        Some(s) => env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut()),
+        Some(s) => env
+            .new_string(s)
+            .map(|j| j.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
         None => std::ptr::null_mut(),
     }
 }
@@ -54,7 +57,11 @@ fn encode(v: &[Suggestion]) -> String {
             };
             // A shortcut's text is free text: the two separators in it become spaces
             let text = s.text.replace(['\u{1e}', '\u{1f}'], " ");
-            format!("{k}\u{1f}{}\u{1f}{}", if s.auto_correct { "1" } else { "0" }, text)
+            format!(
+                "{k}\u{1f}{}\u{1f}{}",
+                if s.auto_correct { "1" } else { "0" },
+                text
+            )
         })
         .collect::<Vec<_>>()
         .join("\u{1e}")
@@ -95,12 +102,27 @@ pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_native
     apostrophes: JByteArray<'l>,
     us_to_au: JByteArray<'l>,
 ) -> jlong {
-    let read = |env: &mut JNIEnv, a: &JByteArray| env.convert_byte_array(a).map(|b| String::from_utf8_lossy(&b).into_owned());
-    let (Ok(w), Ok(a), Ok(u)) = (read(&mut env, &words), read(&mut env, &apostrophes), read(&mut env, &us_to_au)) else {
+    // Taken over without a copy when the bytes are valid UTF-8, as the app's assets are
+    let read = |env: &mut JNIEnv, a: &JByteArray| {
+        env.convert_byte_array(a).map(|b| {
+            String::from_utf8(b)
+                .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+        })
+    };
+    let (Ok(w), Ok(a), Ok(u)) = (
+        read(&mut env, &words),
+        read(&mut env, &apostrophes),
+        read(&mut env, &us_to_au),
+    ) else {
         return 0;
     };
     match catch_unwind(|| {
-        Engine::new(WordDictionary::load(&w), PersonalDictionary::new(), read_pairs(&a), read_pairs(&u))
+        Engine::new(
+            WordDictionary::load(&w),
+            PersonalDictionary::new(),
+            read_pairs(&a),
+            read_pairs(&u),
+        )
     }) {
         Ok(e) => Box::into_raw(Box::new(Mutex::new(e))) as jlong,
         Err(_) => 0,
@@ -128,7 +150,9 @@ pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_native
     _: JClass<'l>,
     bytes: JByteArray<'l>,
 ) -> jlong {
-    let Ok(b) = env.convert_byte_array(&bytes) else { return 0 };
+    let Ok(b) = env.convert_byte_array(&bytes) else {
+        return 0;
+    };
     match catch_unwind(|| NeuralPredictor::load(&b)) {
         Ok(Ok(m)) => Box::into_raw(Box::new(m)) as jlong,
         _ => 0,
@@ -143,7 +167,11 @@ pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_native
     h: jlong,
     model: jlong,
 ) {
-    let m = if model == 0 { None } else { Some(*unsafe { Box::from_raw(model as *mut NeuralPredictor) }) };
+    let m = if model == 0 {
+        None
+    } else {
+        Some(*unsafe { Box::from_raw(model as *mut NeuralPredictor) })
+    };
     with(h, (), move |e| e.set_model(m));
 }
 
@@ -191,7 +219,9 @@ pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_native
     max: jint,
 ) -> jstring {
     let c = TextContext::decode(&string(&mut env, &ctx));
-    let r = with(h, String::new(), |e| encode(&e.suggest(&c, max.max(0) as usize)));
+    let r = with(h, String::new(), |e| {
+        encode(&e.suggest(&c, max.max(0) as usize))
+    });
     out(&mut env, Some(r))
 }
 
@@ -215,7 +245,9 @@ pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_native
     ctx: JString<'l>,
 ) -> jstring {
     let c = TextContext::decode(&string(&mut env, &ctx));
-    let r = with(h, None, |e| e.shortcut_at(&c).map(|(s, n)| format!("{n}\u{1f}{s}")));
+    let r = with(h, None, |e| {
+        e.shortcut_at(&c).map(|(s, n)| format!("{n}\u{1f}{s}"))
+    });
     out(&mut env, r)
 }
 
@@ -230,7 +262,9 @@ pub extern "system" fn Java_com_dessalines_thumbkey_prediction_RustEngine_native
 ) -> jstring {
     let c = TextContext::decode(&string(&mut env, &ctx));
     let w = string(&mut env, &word);
-    let r = with(h, String::new(), |e| encode(&e.endings_for(&c, &w, max.max(0) as usize)));
+    let r = with(h, String::new(), |e| {
+        encode(&e.endings_for(&c, &w, max.max(0) as usize))
+    });
     out(&mut env, Some(r))
 }
 

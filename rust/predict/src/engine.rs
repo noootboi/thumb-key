@@ -5,7 +5,9 @@ use crate::dict::WordDictionary;
 use crate::neural::NeuralPredictor;
 use crate::personal::{PersonalDictionary, SENTENCE_START};
 use crate::text::TextContext;
-use crate::util::{apply_case, capitalise, is_all_caps, len, lnf, log10f, lower, lower_char, powf, substring};
+use crate::util::{
+    apply_case, capitalise, is_all_caps, len, lnf, log10f, lower, lower_char, powf, substring,
+};
 use std::collections::HashMap;
 
 pub const KNOWN_COUNT: i32 = 3;
@@ -24,8 +26,13 @@ const MIN_SPLIT_ZIPF: f32 = 3.0;
 const MAX_ENDING: usize = 5;
 const CONFUSION_RATIO: f32 = 30.0;
 
-const CONTRACTIONS: [(&str, &str); 5] =
-    [("cant", "can't"), ("wont", "won't"), ("whats", "what's"), ("shes", "she's"), ("hes", "he's")];
+const CONTRACTIONS: [(&str, &str); 5] = [
+    ("cant", "can't"),
+    ("wont", "won't"),
+    ("whats", "what's"),
+    ("shes", "she's"),
+    ("hes", "he's"),
+];
 
 const CONFUSIONS: [&[&str]; 11] = [
     &["their", "there", "they're"],
@@ -58,7 +65,11 @@ pub struct Suggestion {
 
 impl Suggestion {
     fn new(text: String, kind: Kind) -> Self {
-        Suggestion { text, kind, auto_correct: false }
+        Suggestion {
+            text,
+            kind,
+            auto_correct: false,
+        }
     }
 }
 
@@ -93,7 +104,8 @@ pub struct Engine {
 
 // Sorts (key, word, score) by score, highest first, then by key
 fn rank(scores: HashMap<String, (String, f32)>) -> Vec<(String, f32)> {
-    let mut v: Vec<(String, String, f32)> = scores.into_iter().map(|(k, (w, s))| (k, w, s)).collect();
+    let mut v: Vec<(String, String, f32)> =
+        scores.into_iter().map(|(k, (w, s))| (k, w, s)).collect();
     v.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
     v.into_iter().map(|(_, w, s)| (w, s)).collect()
 }
@@ -105,7 +117,17 @@ impl Engine {
         apostrophes: HashMap<String, String>,
         us_to_au: HashMap<String, String>,
     ) -> Engine {
-        Engine { dict, personal, apostrophes, us_to_au, ai: false, australian: true, model: None, model_gen: 0, memo: None }
+        Engine {
+            dict,
+            personal,
+            apostrophes,
+            us_to_au,
+            ai: false,
+            australian: true,
+            model: None,
+            model_gen: 0,
+            memo: None,
+        }
     }
 
     pub fn set_model(&mut self, model: Option<NeuralPredictor>) {
@@ -191,7 +213,11 @@ impl Engine {
         let shortcut = self.shortcut_at(ctx).map(|s| s.0);
         if !ctx.usable {
             return match shortcut {
-                Some(s) => vec![Suggestion { text: s, kind: Kind::Shortcut, auto_correct: true }],
+                Some(s) => vec![Suggestion {
+                    text: s,
+                    kind: Kind::Shortcut,
+                    auto_correct: true,
+                }],
                 None => Vec::new(),
             };
         }
@@ -223,8 +249,12 @@ impl Engine {
             }
             offer(&mut scores, &w, s);
         }
-        let personal: Vec<(String, i32)> =
-            self.personal.completions(&typed, 6).into_iter().map(|e| (e.word.clone(), e.count)).collect();
+        let personal: Vec<(String, i32)> = self
+            .personal
+            .completions(&typed, 6)
+            .into_iter()
+            .map(|e| (e.word.clone(), e.count))
+            .collect();
         for (word, count) in personal {
             if count < KNOWN_COUNT && lower(&word) != lower(&typed) {
                 continue;
@@ -263,12 +293,20 @@ impl Engine {
         };
         let mut out: Vec<Suggestion> = Vec::with_capacity(max);
         if let Some(s) = &shortcut {
-            out.push(Suggestion { text: s.clone(), kind: Kind::Shortcut, auto_correct: true });
+            out.push(Suggestion {
+                text: s.clone(),
+                kind: Kind::Shortcut,
+                auto_correct: true,
+            });
         }
         match (&correction, &shortcut) {
             (Some(c), None) => {
                 remove(&mut ranked, c);
-                out.push(Suggestion { text: c.clone(), kind: Kind::Word, auto_correct: true });
+                out.push(Suggestion {
+                    text: c.clone(),
+                    kind: Kind::Word,
+                    auto_correct: true,
+                });
                 out.push(Suggestion::new(typed.clone(), Kind::Typed));
                 remove(&mut ranked, &typed);
             }
@@ -375,7 +413,8 @@ impl Engine {
         }
         let best = best?;
         let bi = self.dict.index_of(&best.0);
-        let common = (bi >= 0 && self.dict.zipf(bi) >= MIN_CORRECTION_ZIPF) || self.personal.count(&best.0) >= KNOWN_COUNT;
+        let common = (bi >= 0 && self.dict.zipf(bi) >= MIN_CORRECTION_ZIPF)
+            || self.personal.count(&best.0) >= KNOWN_COUNT;
         if !common {
             return None;
         }
@@ -408,17 +447,34 @@ impl Engine {
             }
             let left = substring(&chars, 0, k);
             let right = substring(&chars, k + 1, chars.len());
-            let Some(left_score) = self.split_score(m, &left) else { continue };
+            let Some(left_score) = self.split_score(m, &left) else {
+                continue;
+            };
             let (text, s) = if right.is_empty() {
                 if k < 2 {
                     continue;
                 }
-                (apply_case(typed, &self.canonical(&left).unwrap_or_else(|| lower(&left))), left_score)
+                (
+                    apply_case(
+                        typed,
+                        &self.canonical(&left).unwrap_or_else(|| lower(&left)),
+                    ),
+                    left_score,
+                )
             } else {
-                let Some(right_score) = self.split_score(m, &right) else { continue };
-                let right_word =
-                    if is_all_caps(typed) { right.to_uppercase() } else { self.canonical(&right).unwrap_or_else(|| lower(&right)) };
-                let text = apply_case(typed, &self.canonical(&left).unwrap_or_else(|| lower(&left))) + " " + &right_word;
+                let Some(right_score) = self.split_score(m, &right) else {
+                    continue;
+                };
+                let right_word = if is_all_caps(typed) {
+                    right.to_uppercase()
+                } else {
+                    self.canonical(&right).unwrap_or_else(|| lower(&right))
+                };
+                let text = apply_case(
+                    typed,
+                    &self.canonical(&left).unwrap_or_else(|| lower(&left)),
+                ) + " "
+                    + &right_word;
                 (text, left_score.min(right_score))
             };
             if best.as_ref().is_none_or(|b| s > b.1) {
@@ -476,7 +532,11 @@ impl Engine {
             }
         }
         self.memo = Some(m);
-        rank(scores).into_iter().take(max).map(|(w, _)| Suggestion::new(apply_case(word, &w), Kind::Ending)).collect()
+        rank(scores)
+            .into_iter()
+            .take(max)
+            .map(|(w, _)| Suggestion::new(apply_case(word, &w), Kind::Ending))
+            .collect()
     }
 
     pub fn canonical(&self, word: &str) -> Option<String> {
@@ -515,10 +575,19 @@ impl Engine {
     }
 
     fn score(&self, m: &Memo, _word: &str, lower_word: &str, dict_index: i32) -> f32 {
-        let z = if dict_index >= 0 { self.dict.zipf(dict_index) } else { UNLISTED_ZIPF };
+        let z = if dict_index >= 0 {
+            self.dict.zipf(dict_index)
+        } else {
+            UNLISTED_ZIPF
+        };
         let mut s = self.blended_zipf(z, self.personal.count_of_key(lower_word));
         if let Some(prev) = &m.prev_key {
-            let pairs = self.personal.pairs_after_key(prev).and_then(|p| p.get(lower_word)).copied().unwrap_or(0);
+            let pairs = self
+                .personal
+                .pairs_after_key(prev)
+                .and_then(|p| p.get(lower_word))
+                .copied()
+                .unwrap_or(0);
             if pairs > 0 {
                 s += PAIR_BONUS + PAIR_WEIGHT * log10f(1.0 + pairs as f32);
             }
@@ -551,7 +620,9 @@ impl Engine {
         let mut scores: HashMap<String, (String, f32)> = HashMap::new();
         if let Some(prev) = self.previous_key(ctx) {
             for (w, c) in self.personal.following(&prev, 8) {
-                let s = 3.0 + PAIR_WEIGHT * log10f(1.0 + c as f32) + 0.3 * log10f(1.0 + self.personal.count(&w) as f32);
+                let s = 3.0
+                    + PAIR_WEIGHT * log10f(1.0 + c as f32)
+                    + 0.3 * log10f(1.0 + self.personal.count(&w) as f32);
                 scores.insert(lower(&w), (w, s));
             }
         }
@@ -561,7 +632,11 @@ impl Engine {
             for (w, lp) in top {
                 let key = lower(&w);
                 let i = self.dict.index_of(&w);
-                let display = if i >= 0 { self.dict.word(i).to_string() } else { w.clone() };
+                let display = if i >= 0 {
+                    self.dict.word(i).to_string()
+                } else {
+                    w.clone()
+                };
                 let mut s = 3.0 + lp / ln10() + 0.6 * log10f(1.0 + self.personal.count(&w) as f32);
                 if let Some(old) = scores.get(&key) {
                     s += old.1 - 3.0;
@@ -572,7 +647,16 @@ impl Engine {
         rank(scores)
             .into_iter()
             .take(max)
-            .map(|(w, _)| Suggestion::new(if ctx.sentence_start { capitalise(&w) } else { w }, Kind::Word))
+            .map(|(w, _)| {
+                Suggestion::new(
+                    if ctx.sentence_start {
+                        capitalise(&w)
+                    } else {
+                        w
+                    },
+                    Kind::Word,
+                )
+            })
             .collect()
     }
 

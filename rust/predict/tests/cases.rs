@@ -10,7 +10,9 @@ use thumbkey_predict::util::read_pairs;
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 fn engine() -> Engine {
-    let read = |f: &str| std::fs::read_to_string(format!("{ROOT}/app/src/main/assets/predictions/{f}")).unwrap();
+    let read = |f: &str| {
+        std::fs::read_to_string(format!("{ROOT}/app/src/main/assets/predictions/{f}")).unwrap()
+    };
     Engine::new(
         WordDictionary::load(&read("words_en_au.txt")),
         PersonalDictionary::new(),
@@ -21,7 +23,8 @@ fn engine() -> Engine {
 
 #[test]
 fn engine_cases() {
-    let text = std::fs::read_to_string(format!("{ROOT}/app/src/test/resources/engine_cases.tsv")).unwrap();
+    let text =
+        std::fs::read_to_string(format!("{ROOT}/app/src/test/resources/engine_cases.tsv")).unwrap();
     let mut failures = Vec::new();
     let mut count = 0;
     for line in text.lines() {
@@ -38,12 +41,18 @@ fn engine_cases() {
                 e.australian = false;
                 e.correction_for(&ctx).unwrap_or_else(|| "-".into())
             }
-            "top" => e.suggest(&ctx, 3).first().map(|s| s.text.clone()).unwrap_or_else(|| "-".into()),
+            "top" => e
+                .suggest(&ctx, 3)
+                .first()
+                .map(|s| s.text.clone())
+                .unwrap_or_else(|| "-".into()),
             other => format!("unknown check {other}"),
         };
         count += 1;
         if got != expected {
-            failures.push(format!("{check} '{input}': got '{got}', expected '{expected}'"));
+            failures.push(format!(
+                "{check} '{input}': got '{got}', expected '{expected}'"
+            ));
         }
     }
     assert!(count > 0);
@@ -61,6 +70,9 @@ fn journal_lines_follow_the_kotlin_format() {
     assert!(!p.apply_change("nonsense"));
     assert_eq!(p.count("raymond"), 5);
     assert_eq!(p.pair_count("good", "morning"), 1);
-    assert_eq!(p.shortcut_for("addr").map(String::as_str), Some("1 Main St\nSydney"));
+    assert_eq!(
+        p.shortcut_for("addr").map(String::as_str),
+        Some("1 Main St\nSydney")
+    );
     assert!(p.is_kept("TEH"));
 }

@@ -21,6 +21,15 @@ code that talks to the app (PredictionController) and the screens.
   `dumpsys activity service`), so the benchmark measures the engine's time on the device as well as
   the whole keyboard's CPU.
 
+Measured on the emulator (run #48, the same typing three times with each build, taking turns),
+the keyboard waited on the engine for 343, 471 and 396 µs per key with Rust against 1,125, 1,328
+and 1,236 µs with Kotlin: about three times faster. The whole keyboard's CPU while typing was the
+same within noise (229 to 237 ticks against 226 to 246), because drawing the keys and the bar in
+Compose takes most of it. The APK is about 1.5 MB larger (the library for three processor types).
+Memory was about 6 MB higher in that run; the word list's layout was then changed to one block
+(`examples/memory.rs`: 3.2 MB kept instead of 4.4 MB, and 7 MB at most while loading instead of
+12.6 MB).
+
 The plan below is kept as it was written.
 
 ## What would move, and what wouldn't
