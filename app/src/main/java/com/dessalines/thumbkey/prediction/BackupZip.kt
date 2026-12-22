@@ -19,64 +19,71 @@ object BackupZip {
     const val LEARNED = FOLDER + "learned_words.txt"
     const val SETTINGS = FOLDER + "settings.txt"
 
-    // Each file and the whole backup are far smaller than these; anything bigger isn't a backup
-    private const val MAX_ENTRY = 8 * 1024 * 1024
-    private const val MAX_TOTAL = 64L * 1024 * 1024
+    // The fork's files are far smaller than this, and the whole backup than the second; anything
+    // bigger isn't a backup. The settings database itself can be large (clipboard history), so it
+    // is streamed through, only counted against the total
+    private const val MAX_FORK_FILE = 8 * 1024 * 1024
+    private const val MAX_TOTAL = 512L * 1024 * 1024
 
-    /** Copies the database backup `db` to `out` with the fork's `extras` added. */
+    /** Copies the database backup `db` to `out` with the fork's `extras` added, and closes `out`. */
     fun merge(
         db: InputStream,
         out: OutputStream,
         extras: Map<String, ByteArray>,
     ) {
-        val zip = ZipOutputStream(out)
-        ZipInputStream(db).use { input ->
-            while (true) {
-                val e = input.nextEntry ?: break
-                // An older backup's fork files are replaced by the new ones
-                if (e.name.startsWith(FOLDER)) continue
-                zip.putNextEntry(ZipEntry(e.name))
-                input.copyTo(zip)
+        ZipOutputStream(out).use { zip ->
+            ZipInputStream(db).use { input ->
+                while (true) {
+                    val e = input.nextEntry ?: break
+                    // An older backup's fork files are replaced by the new ones
+                    if (e.name.startsWith(FOLDER)) continue
+                    zip.putNextEntry(ZipEntry(e.name))
+                    input.copyTo(zip)
+                    zip.closeEntry()
+                }
+            }
+            for ((name, bytes) in extras) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
                 zip.closeEntry()
             }
         }
-        for ((name, bytes) in extras) {
-            zip.putNextEntry(ZipEntry(name))
-            zip.write(bytes)
-            zip.closeEntry()
-        }
-        zip.finish()
-        zip.flush()
     }
 
     /**
-     * Splits a backup: writes the database part to `dbOut`, as a zip of its own, and returns the
-     * fork's files by name. Throws if the backup is too big to be one.
+     * Splits a backup: writes the database part to `dbOut` as a zip of its own, closing it, and
+     * returns the fork's files by name. Throws if the backup is too big to be one.
      */
     fun split(
         input: InputStream,
         dbOut: OutputStream,
     ): Map<String, ByteArray> {
         val extras = HashMap<String, ByteArray>()
-        val zip = ZipOutputStream(dbOut)
         var total = 0L
-        ZipInputStream(input).use { z ->
-            while (true) {
-                val e = z.nextEntry ?: break
-                val bytes = readLimited(z, MAX_ENTRY) ?: throw IllegalArgumentException("A file in the backup is too big")
-                total += bytes.size
-                if (total > MAX_TOTAL) throw IllegalArgumentException("The backup is too big")
-                if (e.name.startsWith(FOLDER)) {
-                    extras[e.name] = bytes
-                } else {
-                    zip.putNextEntry(ZipEntry(e.name))
-                    zip.write(bytes)
-                    zip.closeEntry()
+        ZipOutputStream(dbOut).use { zip ->
+            ZipInputStream(input).use { z ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val e = z.nextEntry ?: break
+                    if (e.name.startsWith(FOLDER)) {
+                        val bytes = readLimited(z, MAX_FORK_FILE) ?: throw IllegalArgumentException("A file in the backup is too big")
+                        total += bytes.size
+                        extras[e.name] = bytes
+                    } else {
+                        zip.putNextEntry(ZipEntry(e.name))
+                        while (true) {
+                            val n = z.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_TOTAL) throw IllegalArgumentException("The backup is too big")
+                            zip.write(buf, 0, n)
+                        }
+                        zip.closeEntry()
+                    }
+                    if (total > MAX_TOTAL) throw IllegalArgumentException("The backup is too big")
                 }
             }
         }
-        zip.finish()
-        zip.flush()
         return extras
     }
 

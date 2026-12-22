@@ -3,6 +3,7 @@ package com.dessalines.thumbkey.prediction
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -33,13 +34,16 @@ object ForkBackup {
             val tmp = File(app.cacheDir, "settings-backup.zip")
             try {
                 withContext(Dispatchers.IO) { writeDb(Uri.fromFile(tmp)).getOrThrow() }
-                val learned = withContext(Dispatchers.Main) { engine(app)?.personal?.serialize() }
+                // A backup without the learned words would lose them on restore, so it fails instead
+                val learned =
+                    withContext(Dispatchers.Main) { engine(app)?.personal?.serialize() }
+                        ?: error("The learned words couldn't be read")
                 val settings =
                     BackupZip.encodeSettings(
                         PREF_FILES.associateWith { app.getSharedPreferences(it, Context.MODE_PRIVATE).all },
                     )
                 val extras = LinkedHashMap<String, ByteArray>()
-                if (learned != null) extras[BackupZip.LEARNED] = learned.toByteArray()
+                extras[BackupZip.LEARNED] = learned.toByteArray()
                 extras[BackupZip.SETTINGS] = settings.toByteArray()
                 withContext(Dispatchers.IO) {
                     FileInputStream(tmp).use { input ->
@@ -63,35 +67,44 @@ object ForkBackup {
         readDb: (Uri) -> Result<*>,
     ): Result<Unit> =
         runCatching {
-            val app = context.applicationContext
-            val tmp = File(app.cacheDir, "settings-restore.zip")
-            try {
-                val extras =
-                    withContext(Dispatchers.IO) {
-                        val input = app.contentResolver.openInputStream(uri) ?: error("Couldn't open the backup file")
-                        input.use { i -> FileOutputStream(tmp).use { BackupZip.split(i, it) } }
-                    }
-                extras[BackupZip.SETTINGS]?.let { applySettings(app, it.decodeToString()) }
-                extras[BackupZip.LEARNED]?.let { bytes ->
-                    val read =
-                        withContext(Dispatchers.Default) {
-                            PersonalDictionary().takeIf { it.load(bytes.decodeToString(), merge = false) >= 0 }
-                        }
-                    if (read != null) {
-                        val save =
-                            withContext(Dispatchers.Main) {
-                                val e = engine(app)
-                                e?.personal?.mergeMax(read)
-                                if (e != null) PredictionStore.saveAll() else null
-                            }
-                        withContext(Dispatchers.IO) { save?.get(30, TimeUnit.SECONDS) }
-                    }
-                }
-                withContext(Dispatchers.IO) { readDb(Uri.fromFile(tmp)).getOrThrow() }
-            } finally {
-                tmp.delete()
-            }
+            // Carried through even if the screen closes, so a restore isn't left half done
+            withContext(NonCancellable) { restore(context.applicationContext, uri, readDb) }
         }
+
+    private suspend fun restore(
+        app: Context,
+        uri: Uri,
+        readDb: (Uri) -> Result<*>,
+    ) {
+        val tmp = File(app.cacheDir, "settings-restore.zip")
+        try {
+            val extras =
+                withContext(Dispatchers.IO) {
+                    val input = app.contentResolver.openInputStream(uri) ?: error("Couldn't open the backup file")
+                    input.use { i -> FileOutputStream(tmp).use { BackupZip.split(i, it) } }
+                }
+            extras[BackupZip.SETTINGS]?.let { applySettings(app, it.decodeToString()) }
+            extras[BackupZip.LEARNED]?.let { bytes ->
+                val read =
+                    withContext(Dispatchers.Default) {
+                        PersonalDictionary().takeIf { it.load(bytes.decodeToString(), merge = false) >= 0 }
+                    }
+                        ?: error("The learned words in the backup couldn't be read")
+                val save =
+                    withContext(Dispatchers.Main) {
+                        val e = engine(app) ?: error("The learned words on the phone couldn't be read")
+                        e.personal.mergeMax(read)
+                        PredictionStore.saveAll()
+                    }
+                // Saved before the app restarts, or the restore stops here
+                val saved = withContext(Dispatchers.IO) { save?.get(30, TimeUnit.SECONDS) }
+                if (saved != true) error("The learned words couldn't be saved")
+            }
+            withContext(Dispatchers.IO) { readDb(Uri.fromFile(tmp)).getOrThrow() }
+        } finally {
+            tmp.delete()
+        }
+    }
 
     private fun applySettings(
         app: Context,

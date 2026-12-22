@@ -1742,7 +1742,9 @@ fun getAutoKeyWidth(
     ctx: Context,
 ): Int {
     val screenWidth = getCurrentDisplayWidth(ctx)
-    val availableWidth = screenWidth - (keyPadding * 2)
+    // Less the fork's side offset on both sides, which the keyboard sits in from
+    val sideOffset = if (position == KeyboardPosition.Floating) 0 else SideOffset.get(ctx)
+    val availableWidth = screenWidth - (keyPadding * 2) - (sideOffset * 2)
     val multiplier =
         when (position) {
             KeyboardPosition.Dual -> 2

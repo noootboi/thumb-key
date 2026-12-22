@@ -207,7 +207,7 @@
     <string name="suggestions_bar_width_keyboard">Suggestion row width, %1$s: same as the keyboard</string>
     <string name="suggestions_bar_width_screen">Suggestion row width, %1$s: full screen</string>
     <string name="suggestions_where_normal">centred, left or right</string>
-    <string name="suggestions_where_dual">dual position</string>
+    <string name="suggestions_where_dual">dual and triple positions</string>
     <string name="cycle_positions">Positions the move key cycles through</string>
     <string name="cycle_positions_search">Search positions</string>
     <string name="cycle_positions_none">No positions found</string>

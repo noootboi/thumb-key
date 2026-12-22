@@ -31,7 +31,10 @@ checked by hand on a phone.
 11. Export and import of learned words, 5 MB import limit. (unit)
 11a. The settings backup zip also holds the learned words, shortcuts and fork settings in a
     thumbkey-fork/ folder; restoring merges learned words keeping the larger counts. Backups
-    without the folder import as before. (unit: BackupZipTest)
+    without the folder import as before. The fork's settings and words are restored before the
+    database (whose restore restarts the app). A fork backup with the triple position or the
+    thumbkey-fork/ folder may not restore into upstream Thumb-Key. (unit: BackupZipTest; CI,
+    scenario N, through a receiver that only debug builds have)
 12. Text shortcuts, for example "addr" expands to a saved address. (CI, unit)
 13. Password manager logins (Bitwarden and others) as chips in the suggestion row, through
     Android's inline autofill. (CI, with a stand-in password manager)

@@ -7,6 +7,7 @@ keyboard window's size, the layout before and after a layout-switch swipe, and
 logcat. Results go to the folder given as the first argument.
 """
 
+import io
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import zipfile
 
 PKG = "com.dessalines.thumbkey.debug"
 IME = f"{PKG}/com.dessalines.thumbkey.IMEService"
@@ -173,7 +175,7 @@ CUSTOM = {
 }
 
 
-def apply_custom_settings():
+def apply_custom_settings(values=None):
     # Starts the app once so it makes its settings database, then edits it
     sh(f"am start -W -n {PKG}/com.dessalines.thumbkey.MainActivity")
     time.sleep(4)
@@ -190,8 +192,9 @@ def apply_custom_settings():
         elif os.path.exists(p):
             os.remove(p)
     c = sqlite3.connect(path)
-    sets = ", ".join(f"{k} = ?" for k in CUSTOM)
-    c.execute(f"update AppSettings set {sets}", list(CUSTOM.values()))
+    values = values or CUSTOM
+    sets = ", ".join(f"{k} = ?" for k in values)
+    c.execute(f"update AppSettings set {sets}", list(values.values()))
     c.commit()
     c.execute("pragma wal_checkpoint(TRUNCATE)")
     c.execute("pragma journal_mode=DELETE")
@@ -797,6 +800,77 @@ def benchmark(name, apk, idle=True):
     return out
 
 
+def push_private(local_text, remote):
+    """Writes a file into the app's private folder."""
+    local = os.path.join(OUT, "_push.tmp")
+    with open(local, "w") as f:
+        f.write(local_text)
+    adb("push", local, "/data/local/tmp/_push.tmp", check=True)
+    sh("chmod 644 /data/local/tmp/_push.tmp")
+    sh(f"run-as {PKG} mkdir -p {os.path.dirname(remote)}")
+    sh(f"run-as {PKG} cp /data/local/tmp/_push.tmp {remote}")
+
+
+def backup_round_trip(name, apk):
+    """
+    A settings backup made and restored the way the Backup and restore screen does it (through
+    the debug build's test receiver, without the file picker): the backup holds the settings
+    database, the learned words and shortcuts and the fork's own settings, and restoring it brings
+    all three back after they were changed.
+    """
+    print(f"== {name}", flush=True)
+    result = {"scenario": name}
+    adb("uninstall", PKG)
+    adb("install", "-r", "-t", apk, check=True)
+    apply_custom_settings()
+    push_private("# Thumbkey learned words v1\ns\taddr\t1 Main St\nL\t\tzebrafish\t7\n", "files/learned/learned_words.txt")
+    push_private(
+        "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+        '    <boolean name="number_row" value="true" />\n    <int name="side_offset" value="37" />\n</map>\n',
+        "shared_prefs/fork_settings.xml",
+    )
+    receiver = f"{PKG}/com.dessalines.thumbkey.BackupTestReceiver"
+    adb("logcat", "-c")
+    sh(f"am broadcast -n {receiver} --es action export")
+    time.sleep(10)
+    result["export_result"] = sh(f"run-as {PKG} cat files/test-backup-result.txt").strip()
+    data = adb("exec-out", "run-as", PKG, "cat", "files/test-backup.zip", binary=True)
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+        result["zip_entries"] = sorted(z.namelist())
+        result["zip_has_addr"] = "addr" in z.read("thumbkey-fork/learned_words.txt").decode(errors="replace")
+        result["zip_has_side_offset"] = "side_offset\t37" in z.read("thumbkey-fork/settings.txt").decode(errors="replace")
+    except Exception as e:
+        result["zip_error"] = str(e)
+    # Everything changed after the backup: other settings, no learned words, the fork's settings off
+    sh(f"am force-stop {PKG}")
+    apply_custom_settings({"key_width_v18": 60, "keyboard_layouts": "21"})
+    sh(f"am force-stop {PKG}")
+    sh(f"run-as {PKG} rm -rf files/learned")
+    push_private(
+        "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+        '    <boolean name="number_row" value="false" />\n    <int name="side_offset" value="0" />\n</map>\n',
+        "shared_prefs/fork_settings.xml",
+    )
+    result["changed_layout"] = read_layout()
+    sh(f"am broadcast -n {receiver} --es action import")
+    time.sleep(15)
+    result["import_result"] = sh(f"run-as {PKG} cat files/test-backup-result.txt").strip()
+    learned = sh(f"run-as {PKG} cat files/learned/learned_words.txt") + sh(f"run-as {PKG} cat files/learned/learned_words.journal")
+    result["restored_addr"] = "addr" in learned
+    result["restored_zebrafish"] = "zebrafish" in learned
+    prefs = sh(f"run-as {PKG} cat shared_prefs/fork_settings.xml")
+    result["restored_side_offset"] = 'name="side_offset" value="37"' in prefs
+    result["restored_number_row"] = 'name="number_row" value="true"' in prefs
+    sh(f"am force-stop {PKG}")
+    result["restored_layout"] = read_layout()
+    save(f"{name}-logcat.txt", adb("logcat", "-d"))
+    crashes = re.findall(r"FATAL EXCEPTION.*?(?=\n\S|\Z)", adb("logcat", "-d", "-b", "crash"), re.S)
+    result["crashes"] = crashes[:3]
+    result["not_responding_boxes"] = anr_windows()
+    return result
+
+
 def tablet(run_args, run_kwargs):
     """A scenario on a screen the size of a Galaxy Tab S10+ held sideways, then the phone again."""
     sh("wm size 2800x1752")
@@ -859,6 +933,7 @@ def main():
         # The triple position (keyboards at both sides and in the middle), moved in from the
         # screen's edges by the side offset. Typed on the middle keyboard
         tablet(("M-tablet-triple-side-offset", fork, True, True), {"numrow": True, "position": 5, "side": 60}),
+        backup_round_trip("N-backup-round-trip", fork),
     ]
     # Speed: the same typing with each build, the upstream one first
     bench = []

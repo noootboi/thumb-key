@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: lets the emulator test make and restore a settings backup without the
+     file picker. The phone build has no such receiver. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".BackupTestReceiver"
+            android:exported="true" />
+    </application>
+</manifest>

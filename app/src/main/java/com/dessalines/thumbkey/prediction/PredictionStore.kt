@@ -295,10 +295,11 @@ object PredictionStore {
 
     // On the background thread: writes a saved copy, synced to the disk before it replaces the
     // old one, and starts its journal
+    // Answers whether the new copy took the old one's place
     private fun writeCopy(
         folder: File,
         text: String,
-    ) {
+    ): Boolean {
         val file = AtomicFile(File(folder, SNAPSHOT))
         val out = file.startWrite()
         try {
@@ -313,11 +314,12 @@ object PredictionStore {
         val written = File(folder, SNAPSHOT).bufferedReader().use { it.readLine() } ?: ""
         if (PersonalDictionary.generationOf(written) != wanted) {
             Log.e(TAG, "The learned words copy wasn't replaced; keeping the journal")
-            return
+            return false
         }
         generation = wanted
         // The old journal names the old generation, so even if this stops here it's never replayed
         startJournal(folder)
+        return true
     }
 
     /** Applies the settings: the spelling, and loads or drops the AI model. */
@@ -360,17 +362,17 @@ object PredictionStore {
 
     /**
      * Saves the whole dictionary as it is now, after a change that didn't go through the journal,
-     * like an import. Returns the save on the background thread, to wait for when the app is
-     * about to restart, or null if nothing is saved.
+     * like an import. Returns the save on the background thread, which answers true once the
+     * words are saved, to wait for when the app is about to restart; or null if they can't be.
      */
-    fun saveAll(): java.util.concurrent.Future<*>? {
+    fun saveAll(): java.util.concurrent.Future<Boolean>? {
         val e = engine ?: return null
         val text = e.personal.serialize()
         // The Rust engine's copy of the learned words takes the change too
         (e as? RustEngine)?.loadPersonal(text)
         if (!savingAllowed) return null
-        return worker.submit {
-            val folder = dir ?: return@submit
+        return worker.submit<Boolean> {
+            val folder = dir ?: return@submit false
             try {
                 journal?.close()
                 journal = null
@@ -379,6 +381,7 @@ object PredictionStore {
                 writeCopy(folder, copy.serialize(generation + 1))
             } catch (ex: Throwable) {
                 Log.e(TAG, "Couldn't save the learned words", ex)
+                false
             }
         }
     }

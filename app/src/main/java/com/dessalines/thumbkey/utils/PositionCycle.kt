@@ -38,7 +38,9 @@ object PositionCycle {
                 .getStringSet(KEY, null)
                 ?.mapNotNull { name -> KeyboardPosition.entries.firstOrNull { it.name == name } }
                 ?.toSet()
-        return if (saved.isNullOrEmpty()) KeyboardPosition.entries.toSet() else saved
+        // Thumbkey's positions by default; the fork's triple position only once chosen, since on a
+        // phone its three keyboards would lie on top of each other
+        return if (saved.isNullOrEmpty()) KeyboardPosition.entries.toSet() - KeyboardPosition.Triple else saved
     }
 
     fun setAllowed(

@@ -16,7 +16,7 @@ def expect(name, what, got, want):
 
 
 by_name = {r["scenario"][0]: r for r in results}
-for letter in "ABCDEFGHIJKLMZ":
+for letter in "ABCDEFGHIJKLMNZ":
     if letter not in by_name:
         problems.append(f"scenario {letter} missing")
 
@@ -95,6 +95,28 @@ for r in results:
         typed = (r.get("autocorrect") or {}).get("after_number_row") or ""
         if not typed.endswith("50"):
             problems.append(f"{name}: number row typed {typed!r}, expected it to end in '50'")
+    if name[0] == "N":
+        # One backup file holds the settings, the learned words and the fork's settings, and
+        # restoring it brings all of them back
+        expect(name, "backup made", r.get("export_result"), "export ok")
+        entries = r.get("zip_entries") or []
+        for want in ("thumbkey-fork/learned_words.txt", "thumbkey-fork/settings.txt"):
+            if want not in entries:
+                problems.append(f"{name}: backup lacks {want} (has {entries!r})")
+        if not any(not e.startswith("thumbkey-fork/") for e in entries):
+            problems.append(f"{name}: backup has no settings database (has {entries!r})")
+        expect(name, "shortcut in backup", r.get("zip_has_addr"), True)
+        expect(name, "side offset in backup", r.get("zip_has_side_offset"), True)
+        imp = r.get("import_result") or ""
+        if "failed" in imp:
+            problems.append(f"{name}: restore said {imp!r}")
+        expect(name, "shortcut restored", r.get("restored_addr"), True)
+        expect(name, "learned word restored", r.get("restored_zebrafish"), True)
+        expect(name, "side offset restored", r.get("restored_side_offset"), True)
+        expect(name, "number row restored", r.get("restored_number_row"), True)
+        layout = r.get("restored_layout")
+        got = [layout[1], layout[2]] if isinstance(layout, list) else layout
+        expect(name, "settings database restored", got, ["21, 187, 74", 46])
     if name[0] == "I":
         # Only Center and Right are chosen, so from Right it goes back to Center, not on to Dual
         expect(name, "positions after moving", r.get("positions_after_move"), [1, 0])

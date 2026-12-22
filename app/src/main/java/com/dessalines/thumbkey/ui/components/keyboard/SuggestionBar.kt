@@ -59,7 +59,8 @@ fun SuggestionBar(
     // setting: a tablet or phone with larger text set would otherwise get words too big for the
     // row. Automatic grows with the row's height, as the keys' letters grow with theirs.
     val wantedDp = if (fontSp == PredictionSettings.AUTO_FONT) (height.value * 0.5f).coerceAtLeast(12f) else fontSp.toFloat()
-    val wanted = (wantedDp / density.fontScale).coerceAtMost(height.value * 0.75f / density.fontScale)
+    // In sp that come out at that many dp, also where large text grows sizes unevenly
+    val wanted = with(density) { minOf(wantedDp, height.value * 0.75f).dp.toSp().value }
     // Big enough to hold every word of the last few key presses, so most are measured once
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val base = LocalTextStyle.current
@@ -106,7 +107,8 @@ fun SuggestionBar(
                 // Only a lone word wider than the whole row shrinks
                 val size =
                     if (slot.width > rowWidth) {
-                        (wanted * (rowWidth - SLOT_PADDING * 2).value / (slot.width - SLOT_PADDING * 2).value).coerceAtLeast(8f)
+                        (wanted * (rowWidth - SLOT_PADDING * 2).value / (slot.width - SLOT_PADDING * 2).value)
+                            .coerceAtLeast(with(density) { 8.dp.toSp().value })
                     } else {
                         wanted
                     }
