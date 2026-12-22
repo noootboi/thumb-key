@@ -125,6 +125,8 @@ fun KeyboardKey(
     legendHeight: Int,
     legendWidth: Int,
     keyPadding: Int,
+    // The size its labels are drawn for, when not the key's own (the number row's short keys)
+    labelSize: Float? = null,
     keyHeight: Float,
     keyWidth: Float,
     keyBorderWidth: Float,
@@ -212,6 +214,7 @@ fun KeyboardKey(
 
         val keyBorderColour = MaterialTheme.colorScheme.outline
         val keySize = (keyHeight + keyWidth) / 2.0
+        val textSize = labelSize?.toDouble() ?: keySize
         val view = LocalView.current
         val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -935,7 +938,7 @@ fun KeyboardKey(
                         ),
             ) {
                 key.getSwipe(SwipeDirection.TOP_LEFT)?.let {
-                    KeyText(it, (keySize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
+                    KeyText(it, (textSize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
                 }
             }
             Box(
@@ -946,7 +949,7 @@ fun KeyboardKey(
                         .padding(vertical = yPadding),
             ) {
                 key.getSwipe(SwipeDirection.TOP)?.let {
-                    KeyText(it, (keySize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
+                    KeyText(it, (textSize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
                 }
             }
             Box(
@@ -960,7 +963,7 @@ fun KeyboardKey(
                         ),
             ) {
                 key.getSwipe(SwipeDirection.TOP_RIGHT)?.let {
-                    KeyText(it, (keySize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
+                    KeyText(it, (textSize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
                 }
             }
             Box(
@@ -971,7 +974,7 @@ fun KeyboardKey(
                         .padding(horizontal = xPadding),
             ) {
                 key.getSwipe(SwipeDirection.LEFT)?.let {
-                    KeyText(it, (keySize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
+                    KeyText(it, (textSize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
                 }
             }
             Box(
@@ -982,7 +985,7 @@ fun KeyboardKey(
             ) {
                 KeyText(
                     key.center,
-                    (keySize - keyBorderWidth).dp,
+                    (textSize - keyBorderWidth).dp,
                     hideLetters,
                     hideSymbols,
                     capsLock,
@@ -997,7 +1000,7 @@ fun KeyboardKey(
                         .padding(horizontal = xPadding),
             ) {
                 key.getSwipe(SwipeDirection.RIGHT)?.let {
-                    KeyText(it, (keySize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
+                    KeyText(it, (textSize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
                 }
             }
             Box(
@@ -1011,7 +1014,7 @@ fun KeyboardKey(
                         ),
             ) {
                 key.getSwipe(SwipeDirection.BOTTOM_LEFT)?.let {
-                    KeyText(it, (keySize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
+                    KeyText(it, (textSize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
                 }
             }
             Box(
@@ -1022,7 +1025,7 @@ fun KeyboardKey(
                         .padding(vertical = yPadding),
             ) {
                 key.getSwipe(SwipeDirection.BOTTOM)?.let {
-                    KeyText(it, (keySize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
+                    KeyText(it, (textSize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
                 }
             }
             Box(
@@ -1036,7 +1039,7 @@ fun KeyboardKey(
                         ),
             ) {
                 key.getSwipe(SwipeDirection.BOTTOM_RIGHT)?.let {
-                    KeyText(it, (keySize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
+                    KeyText(it, (textSize - keyBorderWidth).dp, hideLetters, hideSymbols, capsLock)
                 }
             }
 
@@ -1046,7 +1049,7 @@ fun KeyboardKey(
                     keyAnimationType = keyAnimationType,
                     animationSpeed = animationSpeed,
                     animationHelperSpeed = animationHelperSpeed,
-                    keySize = keySize,
+                    keySize = textSize,
                 )
             }
         }

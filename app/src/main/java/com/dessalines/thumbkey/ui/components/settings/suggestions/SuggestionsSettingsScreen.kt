@@ -53,6 +53,8 @@ import com.dessalines.thumbkey.prediction.PersonalDictionary
 import com.dessalines.thumbkey.prediction.PredictionMode
 import com.dessalines.thumbkey.prediction.PredictionSettings
 import com.dessalines.thumbkey.prediction.PredictionStore
+import com.dessalines.thumbkey.ui.components.common.TestOutTextField
+import com.dessalines.thumbkey.ui.components.settings.about.SettingsDivider
 import com.dessalines.thumbkey.utils.SimpleTopAppBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -402,6 +404,9 @@ fun SuggestionsSettingsScreen(navController: NavController) {
                             onClick = { showClearDialog = true },
                         )
                     }
+                    // A box to try the keyboard and its suggestions in, as on the other settings screens
+                    SettingsDivider()
+                    TestOutTextField()
                 }
             }
         },

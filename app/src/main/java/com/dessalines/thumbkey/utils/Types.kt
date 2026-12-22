@@ -418,6 +418,10 @@ enum class KeyboardPosition(
     Left(R.string.left),
     Dual(R.string.dual),
     Floating(R.string.floating),
+
+    // The fork's: three copies of the keyboard, at both sides and in the middle. Last, so the
+    // positions saved by Thumbkey keep their numbers
+    Triple(R.string.triple),
 }
 
 enum class SwipeNWay {

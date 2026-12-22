@@ -22,6 +22,7 @@
     <string name="left">Left</string>
     <string name="dual">Dual</string>
     <string name="floating">Floating</string>
+    <string name="triple">Triple</string>
     <string name="about">About</string>
     <string name="whats_new">What\'s new</string>
     <string name="version">Version %1$s</string>
@@ -212,6 +213,8 @@
     <string name="cycle_positions_none">No positions found</string>
     <string name="number_row">Number row</string>
     <string name="number_row_description">A row of the numbers 1 to 0 above the keys</string>
+    <string name="side_offset">Side offset: %1$d dp</string>
+    <string name="side_offset_description">Moves the keyboard in from the left and right edges of the screen, on both sides in the dual and triple positions</string>
     <string name="suggestions_bar_count">Suggestions shown, %1$s: %2$d</string>
     <string name="suggestions_bar_count_description">The most words the row shows at once. It shows as many of the best as fit at your text size. Applies the next time the keyboard opens.</string>
     <string name="suggestions_bar_font">Suggestion text size: %1$d</string>

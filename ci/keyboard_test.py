@@ -359,6 +359,7 @@ def run(
     numrow=False,
     position=0,
     shortcut=False,
+    side=0,
 ):
     print(f"== {name}", flush=True)
     result = {"scenario": name}
@@ -414,6 +415,9 @@ def run(
         if numrow is not None:
             fork_prefs += f'    <boolean name="number_row" value="{"true" if numrow else "false"}" />\n'
             result["number_row"] = numrow
+        if side:
+            fork_prefs += f'    <int name="side_offset" value="{side}" />\n'
+            result["side_offset"] = side
         fork_prefs += "</map>\n"
         local = os.path.join(OUT, "_fork_prefs.xml")
         with open(local, "w") as f:
@@ -563,7 +567,9 @@ def run(
             # Taps 5 then 0 on the number row: ten keys across the five-column keyboard, or
             # across the whole screen in the dual position
             key_w0 = CUSTOM["key_width_v18"] * d0
-            left, cell = (0, w0 / 10) if position == 3 else (w0 / 2 - 2.5 * key_w0, key_w0 / 2)
+            # (and the triple position), less the side offset on each side
+            inset = side * d0
+            left, cell = (inset, (w0 - 2 * inset) / 10) if position in (3, 5) else (w0 / 2 - 2.5 * key_w0, key_w0 / 2)
             y_num = int(frame[1] + BAR['height'] * d0 + numrow_h / 2)
             for k in (4, 9):
                 sh(f"input tap {int(left + (k + 0.5) * cell)} {y_num}")
@@ -791,6 +797,19 @@ def benchmark(name, apk, idle=True):
     return out
 
 
+def tablet(run_args, run_kwargs):
+    """A scenario on a screen the size of a Galaxy Tab S10+ held sideways, then the phone again."""
+    sh("wm size 2800x1752")
+    sh("wm density 340")
+    time.sleep(5)
+    try:
+        return run(*run_args, **run_kwargs)
+    finally:
+        sh("wm size reset")
+        sh("wm density reset")
+        time.sleep(5)
+
+
 def anr_windows():
     """Names of any "isn't responding" boxes showing now."""
     return re.findall(r"Application Not Responding: (\S+)\}", sh("dumpsys window windows"))
@@ -834,6 +853,12 @@ def main():
         run("D-upstream-default-settings", upstream, False, None),
         # Default settings, with the number row on as it is by default
         run("E-fork-default-settings", fork, False, True, numrow=None),
+        # On a tablet-sized screen: the dual position, with its suggestion row and number row
+        # across the screen
+        tablet(("L-tablet-dual", fork, True, True), {"numrow": True, "position": 3}),
+        # The triple position (keyboards at both sides and in the middle), moved in from the
+        # screen's edges by the side offset. Typed on the middle keyboard
+        tablet(("M-tablet-triple-side-offset", fork, True, True), {"numrow": True, "position": 5, "side": 60}),
     ]
     # Speed: the same typing with each build, the upstream one first
     bench = []

@@ -13,9 +13,23 @@ object PositionCycle {
 
     // The orders that the move key's two directions go round in, as in Thumbkey
     private val RIGHTWARD =
-        listOf(KeyboardPosition.Left, KeyboardPosition.Center, KeyboardPosition.Right, KeyboardPosition.Dual, KeyboardPosition.Floating)
+        listOf(
+            KeyboardPosition.Left,
+            KeyboardPosition.Center,
+            KeyboardPosition.Right,
+            KeyboardPosition.Dual,
+            KeyboardPosition.Triple,
+            KeyboardPosition.Floating,
+        )
     private val LEFTWARD =
-        listOf(KeyboardPosition.Right, KeyboardPosition.Center, KeyboardPosition.Left, KeyboardPosition.Floating, KeyboardPosition.Dual)
+        listOf(
+            KeyboardPosition.Right,
+            KeyboardPosition.Center,
+            KeyboardPosition.Left,
+            KeyboardPosition.Floating,
+            KeyboardPosition.Triple,
+            KeyboardPosition.Dual,
+        )
 
     fun allowed(context: Context): Set<KeyboardPosition> {
         val saved =

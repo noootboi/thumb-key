@@ -54,10 +54,14 @@ fun SuggestionBar(
     canForget: (Suggestion) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val wanted = if (fontSp == PredictionSettings.AUTO_FONT) (height.value * 0.5f).coerceIn(14f, 20f) else fontSp.toFloat()
+    val density = LocalDensity.current
+    // The size is kept in step with the keys, whose letters don't follow the system's font size
+    // setting: a tablet or phone with larger text set would otherwise get words too big for the
+    // row. Automatic grows with the row's height, as the keys' letters grow with theirs.
+    val wantedDp = if (fontSp == PredictionSettings.AUTO_FONT) (height.value * 0.5f).coerceAtLeast(12f) else fontSp.toFloat()
+    val wanted = (wantedDp / density.fontScale).coerceAtMost(height.value * 0.75f / density.fontScale)
     // Big enough to hold every word of the last few key presses, so most are measured once
     val measurer = rememberTextMeasurer(cacheSize = 32)
-    val density = LocalDensity.current
     val base = LocalTextStyle.current
     BoxWithConstraints(
         modifier =

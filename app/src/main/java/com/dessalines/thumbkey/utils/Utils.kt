@@ -268,6 +268,7 @@ fun keyboardPositionToAlignment(position: KeyboardPosition): Alignment =
         KeyboardPosition.Left -> Alignment.BottomStart
         KeyboardPosition.Dual -> Alignment.BottomStart
         KeyboardPosition.Floating -> Alignment.BottomStart
+        KeyboardPosition.Triple -> Alignment.BottomStart
     }
 
 /**
@@ -1745,6 +1746,7 @@ fun getAutoKeyWidth(
     val multiplier =
         when (position) {
             KeyboardPosition.Dual -> 2
+            KeyboardPosition.Triple -> 3
             else -> 1
         }
     val columns = getCurrentLayoutColumnCount(keyboardLayout) * multiplier

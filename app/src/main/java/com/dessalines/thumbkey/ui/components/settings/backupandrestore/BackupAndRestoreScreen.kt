@@ -90,13 +90,12 @@ import com.dessalines.thumbkey.db.DEFAULT_THEME_COLOR
 import com.dessalines.thumbkey.db.DEFAULT_USE_PRIVATE_CLIPBOARD
 import com.dessalines.thumbkey.db.DEFAULT_VIBRATE_ON_SLIDE
 import com.dessalines.thumbkey.db.DEFAULT_VIBRATE_ON_TAP
+import com.dessalines.thumbkey.prediction.ForkBackup
 import com.dessalines.thumbkey.utils.SimpleTopAppBar
 import com.dessalines.thumbkey.utils.keyboardLayoutsSetFromDbIndexString
 import com.dessalines.thumbkey.utils.updateLayouts
 import com.roomdbexportimport.RoomDBExportImport
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.ProvidePreferenceTheme
 import java.time.LocalDate
@@ -127,7 +126,9 @@ fun BackupAndRestoreScreen(
             it?.also { uri ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     scope.launch {
-                        withContext(Dispatchers.IO) { dbHelper.export(ctx, uri) }
+                        // With the learned words, shortcuts and the fork's own settings in the same file
+                        ForkBackup
+                            .export(ctx, uri) { dbHelper.export(ctx, it) }
                             .onSuccess {
                                 Toast.makeText(ctx, backedUpMsg, Toast.LENGTH_SHORT).show()
                             }.onFailure {
@@ -150,7 +151,8 @@ fun BackupAndRestoreScreen(
             it?.also { uri ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     scope.launch {
-                        withContext(Dispatchers.IO) { dbHelper.import(ctx, uri, true) }
+                        ForkBackup
+                            .import(ctx, uri) { dbHelper.import(ctx, it, true) }
                             .onFailure {
                                 Toast
                                     .makeText(

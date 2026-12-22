@@ -383,6 +383,34 @@ class PersonalDictionary {
         version++
     }
 
+    /**
+     * Adds `other`'s words, pairs, kept words and shortcuts, keeping the larger count where both
+     * have one, so restoring the same backup twice changes nothing and nothing learned since is
+     * lost. Like mergeFrom, it writes no change lines: save everything after.
+     */
+    fun mergeMax(other: PersonalDictionary) {
+        for ((k, e) in other.unigrams) {
+            val mine = unigrams.getOrPut(k) { Entry(e.word, 0) }
+            if (e.count > mine.count) {
+                total += e.count - mine.count
+                mine.count = e.count
+            }
+        }
+        for ((prev, m) in other.bigrams) {
+            val mineMap = bigrams.getOrPut(prev) { HashMap() }
+            for ((w, c) in m) {
+                val old = mineMap[w]
+                if (old == null) pairs++
+                if (old == null || c > old) mineMap[w] = c
+            }
+        }
+        kept.addAll(other.kept)
+        shortcuts.putAll(other.shortcuts)
+        if (unigrams.size > MAX_WORDS) prune()
+        if (pairs > MAX_PAIRS) prunePairs()
+        version++
+    }
+
     companion object {
         const val MAX_WORDS = 20000
         const val MAX_PAIRS = 100000

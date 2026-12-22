@@ -1,3 +1,12 @@
+## Next
+
+- Suggestion row text now keeps in step with the keys on any screen, including tablets with larger text set, and grows with the row when set to automatic.
+- Number row digits are drawn the size of the other keys' labels, as far as the row leaves room.
+- New triple position: keyboards at both sides of the screen and in the middle.
+- New side offset in Look and feel moves the keyboard in from the left and right edges.
+- Settings backups now also hold your learned words, shortcuts and the fork's own settings. Older backups still import.
+- The suggestions settings screen has a box at the bottom to try the keyboard.
+
 ## 6.1.0-fork.49
 
 - The word engine that suggests and corrects words now runs in Rust, and works out suggestions in about a third of the time. It gives the same suggestions and corrections as before, and your learned words carry over unchanged.

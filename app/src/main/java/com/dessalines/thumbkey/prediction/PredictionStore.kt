@@ -360,16 +360,17 @@ object PredictionStore {
 
     /**
      * Saves the whole dictionary as it is now, after a change that didn't go through the journal,
-     * like an import.
+     * like an import. Returns the save on the background thread, to wait for when the app is
+     * about to restart, or null if nothing is saved.
      */
-    fun saveAll() {
-        val e = engine ?: return
+    fun saveAll(): java.util.concurrent.Future<*>? {
+        val e = engine ?: return null
         val text = e.personal.serialize()
         // The Rust engine's copy of the learned words takes the change too
         (e as? RustEngine)?.loadPersonal(text)
-        if (!savingAllowed) return
-        worker.execute {
-            val folder = dir ?: return@execute
+        if (!savingAllowed) return null
+        return worker.submit {
+            val folder = dir ?: return@submit
             try {
                 journal?.close()
                 journal = null

@@ -29,6 +29,9 @@ checked by hand on a phone.
 9. Works in boxes that ask for no suggestions (Instagram), like Gboard. (CI)
 10. Australian English by default (colour, organise). (unit)
 11. Export and import of learned words, 5 MB import limit. (unit)
+11a. The settings backup zip also holds the learned words, shortcuts and fork settings in a
+    thumbkey-fork/ folder; restoring merges learned words keeping the larger counts. Backups
+    without the folder import as before. (unit: BackupZipTest)
 12. Text shortcuts, for example "addr" expands to a saved address. (CI, unit)
 13. Password manager logins (Bitwarden and others) as chips in the suggestion row, through
     Android's inline autofill. (CI, with a stand-in password manager)
@@ -43,6 +46,11 @@ checked by hand on a phone.
     it runs once across the whole screen. (CI)
 18. Dual versions of the symbols and compose layouts (ordinals 229, 230). (CI)
 19. Choose which positions the move key cycles through. (CI)
+19a. Suggestion row and number row text sized like the keys' labels, whatever the system font
+    size; checked on a tablet-sized screen (2800x1752 at 340 dpi). (CI, scenarios L and M)
+19b. Triple position: keyboards at both sides and in the middle (position ordinal 5, after
+    Floating, so upstream's saved positions keep their numbers). (CI, scenario M)
+19c. Side offset (0-400 dp, Look and feel): moves the keyboard in from both edges. (CI, scenario M)
 
 ## Updates
 20. A pop-up on the first open after each update with the version and what changed, from

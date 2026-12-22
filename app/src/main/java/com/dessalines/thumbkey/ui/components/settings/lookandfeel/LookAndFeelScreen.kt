@@ -93,6 +93,7 @@ import com.dessalines.thumbkey.utils.KeyAnimationType
 import com.dessalines.thumbkey.utils.KeyboardPosition
 import com.dessalines.thumbkey.utils.NumberRow
 import com.dessalines.thumbkey.utils.PositionCycle
+import com.dessalines.thumbkey.utils.SideOffset
 import com.dessalines.thumbkey.utils.SimpleTopAppBar
 import com.dessalines.thumbkey.utils.TAG
 import com.dessalines.thumbkey.utils.ThemeColor
@@ -118,6 +119,8 @@ fun LookAndFeelScreen(
     val ctx = LocalContext.current
     var cyclePositions by remember { mutableStateOf(PositionCycle.allowed(ctx)) }
     var numberRow by remember { mutableStateOf(NumberRow.enabled(ctx)) }
+    var sideOffset by remember { mutableFloatStateOf(SideOffset.get(ctx).toFloat()) }
+    var sideOffsetSlider by remember { mutableFloatStateOf(SideOffset.get(ctx).toFloat()) }
     val settings by appSettingsViewModel.appSettings.observeAsState()
     var themeState = ThemeMode.entries[settings?.theme ?: DEFAULT_THEME]
     var themeColorState = ThemeColor.entries[settings?.themeColor ?: DEFAULT_THEME_COLOR]
@@ -312,6 +315,31 @@ fun LookAndFeelScreen(
                         title = {
                             Text(stringResource(R.string.position))
                         },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Outlined.LinearScale,
+                                contentDescription = null,
+                            )
+                        },
+                    )
+
+                    // The fork's: in from both sides of the screen, for a tablet held in both hands
+                    SliderPreference(
+                        value = sideOffset,
+                        sliderValue = sideOffsetSlider,
+                        onValueChange = {
+                            sideOffset = it
+                            SideOffset.set(ctx, it.toInt())
+                        },
+                        onSliderValueChange = {
+                            sideOffsetSlider = it
+                        },
+                        valueRange = 0f..SideOffset.MAX.toFloat(),
+                        enabled = !isFloating,
+                        title = {
+                            Text(stringResource(R.string.side_offset, sideOffsetSlider.toInt()))
+                        },
+                        summary = { Text(stringResource(R.string.side_offset_description)) },
                         icon = {
                             Icon(
                                 imageVector = Icons.Outlined.LinearScale,

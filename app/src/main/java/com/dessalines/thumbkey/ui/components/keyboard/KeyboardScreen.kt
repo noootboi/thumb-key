@@ -107,6 +107,7 @@ import com.dessalines.thumbkey.utils.KeyboardLayout
 import com.dessalines.thumbkey.utils.KeyboardMode
 import com.dessalines.thumbkey.utils.KeyboardPosition
 import com.dessalines.thumbkey.utils.NumberRow
+import com.dessalines.thumbkey.utils.SideOffset
 import com.dessalines.thumbkey.utils.SlideType
 import com.dessalines.thumbkey.utils.TAG
 import com.dessalines.thumbkey.utils.getAutoKeyWidth
@@ -282,6 +283,7 @@ fun KeyboardScreen(
 
     val positionPadding = settings?.positionPadding ?: DEFAULT_POSITION_PADDING
     val numberRowOn = NumberRow.enabled(ctx)
+    val sideOffset = SideOffset.get(ctx)
 
     val pushupSizeDp = (settings?.pushupSize ?: DEFAULT_PUSHUP_SIZE).dp
     val ignoreBottomPadding = (settings?.ignoreBottomPadding ?: DEFAULT_IGNORE_BOTTOM_PADDING).toBool()
@@ -1052,6 +1054,7 @@ fun KeyboardScreen(
                             keyHeight = effectiveKeyHeight,
                             keyWidth = effectiveKeyWidth,
                             keyPadding = keyPadding,
+                            labelSize = labelSize,
                             keyBorderWidth = keyBorderWidthFloat,
                             keyRadius = cornerRadius,
                             autoCapitalize = autoCapitalize,
@@ -1129,6 +1132,9 @@ fun KeyboardScreen(
                             .then(if (!isFloating) Modifier.fillMaxWidth() else Modifier)
                             .then(if (drawBackdrop) Modifier.background(backdropColor) else (Modifier))
                             .then(safeInsetsAndPushupModifier)
+                            // In from the screen's left and right edges; a centred keyboard
+                            // stays where it is
+                            .then(if (!isFloating && sideOffset > 0) Modifier.padding(horizontal = sideOffset.dp) else Modifier)
                             .then(
                                 if (backdropEnabled) {
                                     Modifier.padding(top = backdropPadding)
@@ -1154,8 +1160,9 @@ fun KeyboardScreen(
                     val autofillViews = ctx.predictions.autofillViews
                     val barWidth = (effectiveKeyWidth * keyboard.arr.maxOf { row -> row.sumOf { it.widthMultiplier } }).dp
                     val barHeight = ctx.predictions.barHeightDp.dp
-                    // Its own width and word count in the dual position
-                    val dualPosition = position == KeyboardPosition.Dual
+                    // Its own width and word count in the dual and triple positions, which reach
+                    // across the screen
+                    val dualPosition = position == KeyboardPosition.Dual || position == KeyboardPosition.Triple
                     val barStretch =
                         when {
                             isFloating -> 0f
@@ -1194,7 +1201,7 @@ fun KeyboardScreen(
                         }
                     }
                     // One key, at row i and column j of the layout (i is -1 on the number row)
-                    val keyCell = @Composable { key: KeyItemC, i: Int, j: Int, cellWidth: Float, cellHeight: Float ->
+                    val keyCell = @Composable { key: KeyItemC, i: Int, j: Int, cellWidth: Float, cellHeight: Float, labelSize: Float? ->
                         val ghostKey =
                             if (ghostKeysEnabled) {
                                 when (mode) {
@@ -1393,6 +1400,11 @@ fun KeyboardScreen(
                     // number row goes once across the whole screen, like the suggestion row
                     val numberRowAcross = numberRowOn && dualPosition && !isFloating
                     val numberRowHeight = effectiveKeyHeight * NumberRow.HEIGHT
+                    // The digits are drawn the size of the other keys' labels, as far as the
+                    // short, narrow keys of the number row leave room for them
+                    val numberLabel = { cellWidth: Float ->
+                        minOf((effectiveKeyHeight + effectiveKeyWidth) / 2f, cellWidth * 2f, numberRowHeight * 1.6f)
+                    }
                     if (numberRowAcross && !secondHalf) {
                         BoxWithConstraints(
                             modifier =
@@ -1404,7 +1416,7 @@ fun KeyboardScreen(
                             val cellWidth = maxWidth.value / NumberRow.KEYS.size
                             Row {
                                 NumberRow.KEYS.forEach { key ->
-                                    Column { keyCell(key, -1, 0, cellWidth, numberRowHeight) }
+                                    Column { keyCell(key, -1, 0, cellWidth, numberRowHeight, numberLabel(cellWidth)) }
                                 }
                             }
                         }
@@ -1442,7 +1454,7 @@ fun KeyboardScreen(
                             Row {
                                 row.forEachIndexed { j, key ->
                                     Column {
-                                        keyCell(key, i, j, rowKeyWidth, rowKeyHeight)
+                                        keyCell(key, i, j, rowKeyWidth, rowKeyHeight, if (numbers) numberLabel(rowKeyWidth) else null)
                                     }
                                 }
                             }
@@ -1456,8 +1468,11 @@ fun KeyboardScreen(
                     drawKeyboard(Alignment.BottomStart, false, 0, false)
                 } else {
                     drawKeyboard(keyboardPositionToAlignment(position), backdropEnabled, positionPadding, false)
-                    if (position == KeyboardPosition.Dual) {
+                    if (position == KeyboardPosition.Dual || position == KeyboardPosition.Triple) {
                         drawKeyboard(keyboardPositionToAlignment(KeyboardPosition.Right), false, positionPadding, true)
+                    }
+                    if (position == KeyboardPosition.Triple) {
+                        drawKeyboard(keyboardPositionToAlignment(KeyboardPosition.Center), false, positionPadding, true)
                     }
                 }
             }
