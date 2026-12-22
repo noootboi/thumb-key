@@ -214,7 +214,8 @@ fun KeyboardKey(
 
         val keyBorderColour = MaterialTheme.colorScheme.outline
         val keySize = (keyHeight + keyWidth) / 2.0
-        val textSize = labelSize?.toDouble() ?: keySize
+        // Never so small that the text would have no size at all
+        val textSize = (labelSize?.toDouble() ?: keySize).coerceAtLeast(keyBorderWidth + 1.0)
         val view = LocalView.current
         val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 

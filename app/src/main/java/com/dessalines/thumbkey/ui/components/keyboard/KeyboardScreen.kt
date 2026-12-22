@@ -1403,7 +1403,9 @@ fun KeyboardScreen(
                     // The digits are drawn the size of the other keys' labels, as far as the
                     // short, narrow keys of the number row leave room for them
                     val numberLabel = { cellWidth: Float ->
+                        // Never below half the row's height, as while a row is first measured at no width
                         minOf((effectiveKeyHeight + effectiveKeyWidth) / 2f, cellWidth * 2f, numberRowHeight * 1.6f)
+                            .coerceAtLeast(numberRowHeight / 2f)
                     }
                     if (numberRowAcross && !secondHalf) {
                         BoxWithConstraints(

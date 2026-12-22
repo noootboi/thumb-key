@@ -621,7 +621,8 @@ def run(
                 x = w / 2 + 1.5 * key_w
             else:
                 x = w / 2 - 2 * key_w
-            sh(f"input swipe {int(x)} {int(y)} {int(x - 0.9 * key_w)} {int(y)} 150")
+            # At least 120 pixels, past the keyboard's shortest swipe on a low-density screen too
+            sh(f"input swipe {int(x)} {int(y)} {int(x - max(0.9 * key_w, 120))} {int(y)} 150")
             time.sleep(3)
             shot(f"{name}-3-after-switch-{i + 1}")
             result["layouts_after_switch"].append(read_layout())
@@ -641,7 +642,7 @@ def run(
             for i in range(2):
                 current = read_layout()
                 x = w - 4.5 * key_w if isinstance(current, tuple) and current[5] == 1 else w / 2 - 2 * key_w
-                sh(f"input swipe {int(x)} {int(y)} {int(x + 0.9 * key_w)} {int(y)} 150")
+                sh(f"input swipe {int(x)} {int(y)} {int(x + max(0.9 * key_w, 120))} {int(y)} 150")
                 time.sleep(3)
                 shot(f"{name}-4-after-move-{i + 1}")
                 after = read_layout()
@@ -839,7 +840,7 @@ def backup_round_trip(name, apk):
     adb("uninstall", PKG)
     adb("install", "-r", "-t", apk, check=True)
     apply_custom_settings()
-    push_private("# Thumbkey learned words v1\ns\taddr\t1 Main St\nL\t\tzebrafish\t7\n", "files/learned/learned_words.txt")
+    push_private("# Thumbkey learned words v1\ns\taddr\t1 Main St\nw\tzebrafish\t7\n", "files/learned/learned_words.txt")
     push_private(
         "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
         '    <boolean name="number_row" value="true" />\n    <int name="side_offset" value="37" />\n</map>\n',
