@@ -1,4 +1,4 @@
-## Next
+## 6.1.0-fork.49
 
 - The word engine that suggests and corrects words now runs in Rust, and works out suggestions in about a third of the time. It gives the same suggestions and corrections as before, and your learned words carry over unchanged.
 
