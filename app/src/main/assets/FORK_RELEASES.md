@@ -1,4 +1,4 @@
-## Next
+## 6.1.0-fork.55
 
 - The side offset is limited to a quarter of the screen width on each side, so a large offset on a phone can no longer squeeze the keys away.
 - A settings restore stops before changing anything if your learned words cannot be saved.
